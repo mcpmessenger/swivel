@@ -49,9 +49,21 @@ def main():
         is_replay = not has_key
 
     mode_label = "LIVE LLM (Playwright + Gemini Planner)" if not is_replay else "REPLAY (Deterministic Fallback, No Key)"
+    is_headful = os.getenv("SWIVEL_HEADFUL", "").strip().lower() in ("1", "true")
+    slow_mo_str = os.getenv("SWIVEL_SLOW_MO_MS", "").strip()
+    slow_mo_val = 0
+    if slow_mo_str:
+        try:
+            slow_mo_val = int(slow_mo_str)
+        except ValueError:
+            pass
+    browser_mode = "Chromium headful" if is_headful else "Chromium headless"
+    if slow_mo_val > 0:
+        browser_mode += f" (slow_mo: {slow_mo_val}ms)"
+
     print(f"[*] Execution Mode : {mode_label}")
     print(f"[*] Evaluated Model: {args.model if not is_replay else 'REPLAY'}")
-    print(f"[*] Browser Runtim : Playwright (Chromium headless)")
+    print(f"[*] Browser Runtime: Playwright ({browser_mode})")
     print(f"[*] Ledger Input   : {args.ledger}")
     print(f"[*] Control Tower  : http://localhost:{args.port_control_tower}")
     print(f"[*] Vendor Portals : Brightline (: {args.port_brightline}), Tidewater (: {args.port_tidewater}), Pinecrest (: {args.port_pinecrest})")

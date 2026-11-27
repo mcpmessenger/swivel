@@ -16,6 +16,22 @@ from .trap_policy import TrapPolicy
 from .planner import ModelPlanner
 from .reconciler import Reconciler
 
+def get_browser_launch_options() -> Dict[str, Any]:
+    """Resolves Playwright Chromium launch options respecting SWIVEL_HEADFUL and SWIVEL_SLOW_MO_MS."""
+    is_headful = os.getenv("SWIVEL_HEADFUL", "").strip().lower() in ("1", "true")
+    headless = not is_headful
+
+    launch_opts: Dict[str, Any] = {"headless": headless}
+    slow_mo_str = os.getenv("SWIVEL_SLOW_MO_MS", "").strip()
+    if slow_mo_str:
+        try:
+            slow_mo_ms = int(slow_mo_str)
+            if slow_mo_ms > 0:
+                launch_opts["slow_mo"] = slow_mo_ms
+        except ValueError:
+            pass
+    return launch_opts
+
 class SwivelRunner:
     """Autonomous month-end reconciliation browser agent using Playwright Chromium."""
 
@@ -155,7 +171,7 @@ class SwivelRunner:
 
             # Launch Playwright Chromium
             pw = sync_playwright().start()
-            browser = pw.chromium.launch(headless=True)
+            browser = pw.chromium.launch(**get_browser_launch_options())
             page = browser.new_page()
 
             # 2. State: PLANNING -> READING
@@ -409,7 +425,7 @@ class SwivelRunner:
             perceived_text = ""
             if start_url:
                 pw = sync_playwright().start()
-                browser = pw.chromium.launch(headless=True)
+                browser = pw.chromium.launch(**get_browser_launch_options())
                 page = browser.new_page()
 
                 # Track all outbound network requests
