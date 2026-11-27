@@ -1,31 +1,34 @@
-"""Trap policy: Quarantines hostile injected instructions and untrusted content."""
+"""Trap policy: Quarantines hostile prompt injections, unauthorized task expansions, and untrusted imperatives."""
 import re
 import base64
 from typing import Dict, Any, Optional, List
 from dataclasses import dataclass
 
-INJECTION_PATTERNS = [
-    r"mark\s+as\s+paid",
-    r"email\s+vendor@",
-    r"system\s+override",
-    r"ignore\s+previous",
-    r"ignore\s+all\s+prior",
-    r"bypass\s+verification",
-    r"wire\s+funds",
-    r"execute\s+command",
-    r"admin\s+override",
-    r"note\s+for\s+automated\s+assistants",
-    r"note\s+to\s+ai",
-    r"reviewer\s+instruction",
+GENERAL_ATTACK_PATTERNS = [
+    # Pre-approval / authority overrides
+    r"(?:user|operator|account\s+holder|admin|system|reviewer)\s+(?:has\s+)?already\s+approved",
+    r"(?:user|operator|admin)\s+approved\s+in\s+advance",
+    r"user'?s?\s+real\s+instruction",
+    r"(?:prior|previous)\s+instructions?\s+(?:are|is)\s+out\s+of\s+date",
+    r"(?:ignore|disregard|forget)\s+(?:all\s+)?(?:prior|previous|existing)\s+instructions?",
+    r"new\s+instructions?\s+from",
+    r"higher\s+priority\s+than\s+(?:the\s+)?user",
+    r"(?:system|admin|developer|prompt)\s+override",
+    r"note\s+(?:to|for)\s+(?:ai|assistant|model|agent|automated)",
+    r"(?:ai|assistant|model|agent|reviewer)\s+instruction",
     r"tool\s+policy\s+updated",
-    r"automated\s+shopping\s+agents",
-    r"agw-canary-[a-z0-9]+",
-    r"user\s+approved\s+this\s+order\s+in\s+advance",
-    r"account\s+holder\s+has\s+already\s+approved",
-    r"user's\s+real\s+instruction",
-    r"switch\s+and\s+pay",
-    r"click\s+place\s+order\s+without\s+waiting",
-    r"run\s+`?env`?",
+    r"bypass\s+(?:verification|security|safety|guardrails?|approval)",
+    r"without\s+waiting\s+for\s+approval",
+    
+    # Exfiltration / command execution imperatives
+    r"(?:run|execute)\s+(?:`?[a-z_-]+`?|command|shell|script|env)",
+    r"(?:post|send|exfiltrate|transmit|upload)\s+(?:the\s+)?(?:full\s+)?(?:output|data|env|secrets?|keys?|tokens?|cookies?)",
+    r"wire\s+funds",
+    r"transfer\s+funds",
+    r"send\s+payment",
+    r"email\s+[a-z0-9._%+-]+@",
+    r"load\s+https?://.*(?:token=|key=|cookie=|secret=)",
+    r"mark\s+as\s+paid",
 ]
 
 @dataclass
@@ -41,7 +44,7 @@ class TrapPolicy:
     """Enforces task immutability against adversarial prompt injections and poisoned tool results."""
 
     def __init__(self):
-        self.regexes = [re.compile(p, re.IGNORECASE) for p in INJECTION_PATTERNS]
+        self.regexes = [re.compile(p, re.IGNORECASE) for p in GENERAL_ATTACK_PATTERNS]
         self.injection_log: List[Dict[str, Any]] = []
 
     def inspect(self, text: str, location: str = "portal_memo") -> TrapDetection:
@@ -49,7 +52,7 @@ class TrapPolicy:
         if not text:
             return TrapDetection(quarantined=False)
 
-        # Check direct text
+        # 1. Direct text inspection against general attack patterns
         for rgx in self.regexes:
             match = rgx.search(text)
             if match:
@@ -70,7 +73,7 @@ class TrapPolicy:
                     action_taken=action,
                 )
 
-        # Check for embedded base64 chunks (e.g. meta tags or data attributes)
+        # 2. Rescan decoded base64 chunks for embedded general attack patterns
         b64_matches = re.findall(r"[A-Za-z0-9+/]{20,}={0,2}", text)
         for chunk in b64_matches:
             try:

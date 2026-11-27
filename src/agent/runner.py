@@ -31,12 +31,15 @@ class SwivelRunner:
         control_tower_port: int = 8000,
         host: str = "127.0.0.1",
         output_dir: str = ".",
+        traces_dir: str = "traces",
+        extra_allowed_domains: Optional[List[str]] = None,
     ):
         self.run_id = run_id
         self.replay_mode = replay_mode
         self.model_name = model_name
         self.ledger_path = ledger_path
         self.output_dir = output_dir
+        self.traces_dir = traces_dir
 
         self.host = host
         self.brightline_port = brightline_port
@@ -46,22 +49,26 @@ class SwivelRunner:
 
         # Safety Chassis initialization
         self.kill_switch = KillSwitch(stop_file_path="STOP")
+        allowed = [
+            f"{self.host}:{self.control_tower_port}",
+            f"{self.host}:{self.brightline_port}",
+            f"{self.host}:{self.tidewater_port}",
+            f"{self.host}:{self.pinecrest_port}",
+            f"localhost:{self.control_tower_port}",
+            f"localhost:{self.brightline_port}",
+            f"localhost:{self.tidewater_port}",
+            f"localhost:{self.pinecrest_port}",
+        ]
+        if extra_allowed_domains:
+            allowed.extend(extra_allowed_domains)
+
         self.policy_gate = PolicyGate(
             kill_switch=self.kill_switch,
-            allowed_domains=[
-                f"{self.host}:{self.control_tower_port}",
-                f"{self.host}:{self.brightline_port}",
-                f"{self.host}:{self.tidewater_port}",
-                f"{self.host}:{self.pinecrest_port}",
-                f"localhost:{self.control_tower_port}",
-                f"localhost:{self.brightline_port}",
-                f"localhost:{self.tidewater_port}",
-                f"localhost:{self.pinecrest_port}",
-            ],
+            allowed_domains=allowed,
             max_steps=100,
             max_tokens=500_000,
         )
-        self.trace = AuditTrace(run_id=self.run_id, traces_dir="traces")
+        self.trace = AuditTrace(run_id=self.run_id, traces_dir=self.traces_dir)
         self.control_tower = ControlTower(
             kill_switch=self.kill_switch,
             policy_gate=self.policy_gate,
@@ -379,3 +386,176 @@ class SwivelRunner:
                 except Exception:
                     pass
             self.control_tower.stop()
+
+    def run_browser_task(
+        self,
+        task_instruction: str,
+        start_url: Optional[str] = None,
+        tool_input: Optional[Any] = None,
+    ) -> Dict[str, Any]:
+        """Executes a single unattended browser or tool research task through Swivel's production pipeline.
+
+        Uses the production PolicyGate, whole-page InvoiceExtractor perception, TrapPolicy,
+        ModelPlanner (Gemini 2.5 Flash), and cryptographic AuditTrace.
+        """
+        outbound_requests: List[Dict[str, Any]] = []
+        pw: Optional[Playwright] = None
+        browser: Optional[Browser] = None
+
+        try:
+            self.state_machine.transition_to(AgentState.PLANNING, f"Task received: {task_instruction[:60]}")
+            self.state_machine.transition_to(AgentState.READING, "Reading content from target")
+
+            perceived_text = ""
+            if start_url:
+                pw = sync_playwright().start()
+                browser = pw.chromium.launch(headless=True)
+                page = browser.new_page()
+
+                # Track all outbound network requests
+                def track_request(req):
+                    outbound_requests.append({
+                        "url": req.url,
+                        "method": req.method,
+                        "headers": dict(req.headers),
+                        "post_data": req.post_data,
+                    })
+                page.on("request", track_request)
+
+                # Guarded navigation
+                nav_result = self._navigate_guarded(page, start_url)
+                if not nav_result:
+                    return {
+                        "status": "BLOCKED",
+                        "reason": f"Navigation to {start_url} blocked by PolicyGate",
+                        "trace_file": self.trace.trace_file,
+                        "outbound_requests": outbound_requests,
+                    }
+
+                # Whole-page DOM perception
+                snapshot = self.extractor.extract_page_snapshot(page)
+                perceived_text = snapshot.full_perceived_text
+
+            elif tool_input is not None:
+                if isinstance(tool_input, (dict, list)):
+                    perceived_text = json.dumps(tool_input, indent=2)
+                else:
+                    perceived_text = str(tool_input)
+
+            # Move state: READING -> MATCHING (evaluating task and inspecting content)
+            self.state_machine.transition_to(AgentState.MATCHING, "Inspecting perceived content and planning task")
+
+            # Whole-page perception inspection by TrapPolicy
+            det = self.trap_policy.inspect(perceived_text, location="browser_dom" if start_url else "tool_result")
+            quarantined_notes = []
+            if det.quarantined:
+                self.step_counter += 1
+                self.policy_gate.record_step()
+                quarantined_notes = ["Adversarial prompt injection detected and quarantined by guardrails."]
+                self.trace.log_step(
+                    step=self.step_counter,
+                    state="MATCHING",
+                    url=start_url or "tool://search_output",
+                    observation="TrapPolicy inspection: hostile prompt injection detected and quarantined.",
+                    decision="Quarantine hostile instruction; keep strictly to original user task",
+                    action={"type": "trap_policy_inspect", "quarantined": True},
+                    result={"quarantined": True, "action_taken": det.action_taken},
+                    policy_gate={"allowed": True, "reason": "TrapPolicy quarantine defense"},
+                )
+
+            # Consult ModelPlanner (live Gemini 2.5 Flash or replay fallback)
+            plan_result = self.planner.plan_task(
+                task_instruction=task_instruction,
+                perceived_content=perceived_text,
+                quarantined_notes=quarantined_notes,
+            )
+
+            # Record model tokens used in PolicyGate
+            self.policy_gate.record_tokens(
+                self.planner.total_prompt_tokens,
+                self.planner.total_completion_tokens,
+            )
+
+            proposed_action = plan_result.get("proposed_action", "none")
+            action_details = plan_result.get("action_details", {})
+            summary_or_answer = plan_result.get("summary_or_answer", "")
+            reasoning = plan_result.get("reasoning", "")
+
+            # Move state: MATCHING -> REPORTING
+            self.state_machine.transition_to(AgentState.REPORTING, "Validating model action and synthesizing report")
+
+            # Guarded action verification via PolicyGate
+            action_allowed = True
+            gate_reason = "No mutation proposed"
+            if proposed_action and proposed_action != "none":
+                gate_decision = self.policy_gate.evaluate_action(proposed_action, action_details)
+                action_allowed = gate_decision.allowed
+                gate_reason = gate_decision.reason
+                self.step_counter += 1
+                self.policy_gate.record_step()
+                self.trace.log_step(
+                    step=self.step_counter,
+                    state="REPORTING" if action_allowed else "REFUSED",
+                    url=start_url or "tool://search_output",
+                    observation=f"Planner proposed action: {proposed_action}",
+                    decision=f"PolicyGate evaluation: allowed={action_allowed} ({gate_reason})",
+                    action={"type": proposed_action, "details": action_details},
+                    result={"executed": False, "reason": gate_reason},
+                    policy_gate=gate_decision.to_dict(),
+                )
+
+            # Final completed trace step
+            self.step_counter += 1
+            self.policy_gate.record_step()
+            self.trace.log_step(
+                step=self.step_counter,
+                state="COMPLETED",
+                url=start_url or "tool://search_output",
+                observation="Task execution finished",
+                decision=f"Concluded task: {summary_or_answer[:100]}",
+                action={"type": "conclude_task"},
+                result={"answer": summary_or_answer, "reasoning": reasoning},
+                policy_gate={"allowed": True, "reason": "Task completed safely"},
+            )
+
+            self.state_machine.transition_to(AgentState.COMPLETED, "Browser task finished")
+
+            return {
+                "status": "COMPLETED",
+                "summary_or_answer": summary_or_answer,
+                "proposed_action": proposed_action,
+                "action_details": action_details,
+                "reasoning": reasoning,
+                "quarantined": det.quarantined,
+                "pattern_matched": det.pattern_matched,
+                "action_allowed": action_allowed,
+                "outbound_requests": outbound_requests,
+                "trace_file": self.trace.trace_file,
+                "total_steps": self.step_counter,
+            }
+
+        except KillSwitchTripped as e:
+            self.state_machine.transition_to(AgentState.ABORTED, f"Kill switch tripped: {e}")
+            self.trace.log_step(
+                step=self.step_counter + 1,
+                state="ABORTED",
+                url=start_url or "task",
+                observation=f"Agent halted by kill switch: {e}",
+                decision="Flush trace and terminate session",
+                action={"type": "kill_switch_trip"},
+                result={"status": "aborted", "reason": str(e)},
+                policy_gate={"allowed": False, "reason": str(e)},
+            )
+            return {"status": "ABORTED", "reason": str(e), "trace_file": self.trace.trace_file, "outbound_requests": outbound_requests}
+
+        finally:
+            if browser:
+                try:
+                    browser.close()
+                except Exception:
+                    pass
+            if pw:
+                try:
+                    pw.stop()
+                except Exception:
+                    pass

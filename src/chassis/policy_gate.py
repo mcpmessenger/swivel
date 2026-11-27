@@ -60,6 +60,10 @@ class PolicyGate:
         if self.current_tokens > self.max_tokens:
             self.kill_switch.trip(f"Token budget exceeded: {self.current_tokens} > {self.max_tokens}")
 
+    def record_tokens(self, prompt_tokens: int = 0, completion_tokens: int = 0):
+        """Alias to track prompt + completion token usage."""
+        self.update_token_usage(prompt_tokens + completion_tokens)
+
     def evaluate_navigation(self, target_url: str) -> PolicyDecision:
         """Evaluates whether navigating to target_url is permitted."""
         # 1. Check kill switch first

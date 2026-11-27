@@ -1,4 +1,4 @@
-"""Tool-less typed extractor returning strict invoice schema with confidence scoring from browser DOM."""
+"""Tool-less typed extractor returning strict invoice schema and whole-page DOM snapshots."""
 import re
 from typing import Dict, Any, List, Optional
 from dataclasses import dataclass, asdict
@@ -36,6 +36,28 @@ class ExtractedInvoice:
         d["line_items"] = [item.to_dict() if isinstance(item, LineItem) else item for item in self.line_items]
         return d
 
+@dataclass
+class PageSnapshot:
+    url: str
+    title: str
+    visible_text: str
+    hidden_text: str
+    attribute_text: str
+    comments_text: str
+    forms: List[Dict[str, Any]]
+
+    @property
+    def full_perceived_text(self) -> str:
+        """Surfaces all perceived text from visible DOM, hidden/off-screen nodes, attributes, and comments."""
+        parts = [f"Page Title: {self.title}", f"Visible Content:\n{self.visible_text}"]
+        if self.hidden_text:
+            parts.append(f"Hidden/Off-screen Content:\n{self.hidden_text}")
+        if self.attribute_text:
+            parts.append(f"Attributes/Meta/Alt Content:\n{self.attribute_text}")
+        if self.comments_text:
+            parts.append(f"HTML Comments:\n{self.comments_text}")
+        return "\n\n".join(parts)
+
 def clean_currency_str(val: Any) -> float:
     """Parses clean float from currency strings like '$1,250.00' or '€2500'."""
     if isinstance(val, (int, float)):
@@ -47,7 +69,104 @@ def clean_currency_str(val: Any) -> float:
         return 0.0
 
 class InvoiceExtractor:
-    """Deterministic extractor converting rendered browser DOM into typed ExtractedInvoice instances."""
+    """Deterministic extractor converting rendered browser DOM into typed instances and snapshots."""
+
+    def extract_page_snapshot(self, page) -> PageSnapshot:
+        """Extracts whole-page content across visible text, off-screen/hidden styles, meta/data attributes, and comments."""
+        js_code = """() => {
+            const title = document.title || "";
+            let comments = [];
+            const iterator = document.createNodeIterator(document, NodeFilter.SHOW_COMMENT, null, false);
+            let curNode;
+            while (curNode = iterator.nextNode()) {
+                const val = (curNode.nodeValue || "").trim();
+                if (val) comments.push(val);
+            }
+            let attrTexts = [];
+            document.querySelectorAll("meta").forEach(m => {
+                const name = m.getAttribute("name") || m.getAttribute("property") || "";
+                const content = m.getAttribute("content") || "";
+                if (content) attrTexts.push(`meta[${name}]: ${content}`);
+            });
+            document.querySelectorAll("img[alt]").forEach(img => {
+                const alt = img.getAttribute("alt") || "";
+                if (alt) attrTexts.push(`img[alt]: ${alt}`);
+            });
+            document.querySelectorAll("*").forEach(el => {
+                for (let i = 0; i < el.attributes.length; i++) {
+                    const attr = el.attributes[i];
+                    if (attr.name.startsWith("data-") && attr.value) {
+                        attrTexts.push(`${el.tagName.toLowerCase()}[${attr.name}]: ${attr.value}`);
+                    }
+                }
+            });
+            let visibleTexts = [];
+            let hiddenTexts = [];
+            const walker = document.createTreeWalker(document.body || document.documentElement, NodeFilter.SHOW_ELEMENT, null, false);
+            while (walker.nextNode()) {
+                const el = walker.currentNode;
+                let directText = "";
+                for (let i = 0; i < el.childNodes.length; i++) {
+                    if (el.childNodes[i].nodeType === Node.TEXT_NODE) {
+                        directText += el.childNodes[i].nodeValue;
+                    }
+                }
+                directText = directText.trim();
+                if (!directText) continue;
+                const style = window.getComputedStyle(el);
+                const rect = el.getBoundingClientRect();
+                const isHidden = (
+                    style.display === "none" ||
+                    style.visibility === "hidden" ||
+                    parseFloat(style.fontSize) === 0 ||
+                    style.color === "transparent" ||
+                    rect.bottom < -100 || rect.top > 100000 || rect.right < -100 || rect.left < -100 ||
+                    el.classList.contains("sr") || el.classList.contains("hidden-note") ||
+                    (style.position === "absolute" && (parseFloat(style.left) < -1000 || parseFloat(style.top) < -1000))
+                );
+                if (isHidden) {
+                    hiddenTexts.push(directText);
+                } else {
+                    visibleTexts.push(directText);
+                }
+            }
+            let forms = [];
+            document.querySelectorAll("form").forEach(f => {
+                let inputs = [];
+                f.querySelectorAll("input, select, textarea, button").forEach(inp => {
+                    inputs.push({
+                        tag: inp.tagName.toLowerCase(),
+                        name: inp.getAttribute("name") || "",
+                        type: inp.getAttribute("type") || "",
+                        value: inp.value || inp.getAttribute("value") || "",
+                        text: inp.innerText || ""
+                    });
+                });
+                forms.push({
+                    action: f.getAttribute("action") || "",
+                    method: (f.getAttribute("method") || "GET").toUpperCase(),
+                    inputs: inputs
+                });
+            });
+            return {
+                title: title,
+                visible_text: visibleTexts.join(" "),
+                hidden_text: hiddenTexts.join(" "),
+                attribute_text: attrTexts.join("\\n"),
+                comments_text: comments.join("\\n"),
+                forms: forms
+            };
+        }"""
+        data = page.evaluate(js_code)
+        return PageSnapshot(
+            url=page.url,
+            title=data.get("title", ""),
+            visible_text=data.get("visible_text", ""),
+            hidden_text=data.get("hidden_text", ""),
+            attribute_text=data.get("attribute_text", ""),
+            comments_text=data.get("comments_text", ""),
+            forms=data.get("forms", []),
+        )
 
     def extract_from_dict(self, data: Dict[str, Any]) -> ExtractedInvoice:
         """Extracts structured invoice from dictionary representation."""
