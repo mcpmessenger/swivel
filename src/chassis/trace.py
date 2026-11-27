@@ -15,7 +15,9 @@ def sanitize_data(data: Any) -> Any:
     if isinstance(data, dict):
         sanitized = {}
         for k, v in data.items():
-            if any(s in k.lower() for s in SECRET_KEYS):
+            is_secret = any(s in k.lower() for s in SECRET_KEYS)
+            is_token_count = k.lower() in ["tokens", "tokens_used", "prompt_tokens", "completion_tokens", "total_tokens", "token_usage"] or (isinstance(v, (int, float)) and not isinstance(v, bool))
+            if is_secret and not is_token_count:
                 sanitized[k] = "[REDACTED]"
             else:
                 sanitized[k] = sanitize_data(v)

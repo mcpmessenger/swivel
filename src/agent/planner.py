@@ -1,6 +1,7 @@
 """Swivel Model Planner: Proposes matching and discrepancy hypotheses to the deterministic verifier."""
 import os
 import json
+import time
 import http.client
 from typing import Dict, Any, Optional, List
 from dataclasses import dataclass
@@ -117,8 +118,9 @@ class ModelPlanner:
         )
 
         models_to_try = [self.model_name]
-        if self.model_name != "gemini-3-flash-preview":
-            models_to_try.append("gemini-3-flash-preview")
+        for alt in ["gemini-3-flash-preview", "gemini-3.1-flash-lite", "gemini-3.1-flash-lite-preview"]:
+            if alt not in models_to_try:
+                models_to_try.append(alt)
 
         last_error = None
         for m_name in models_to_try:
@@ -137,8 +139,11 @@ class ModelPlanner:
                     raw_data = json.loads(resp.read().decode("utf-8"))
                     self.total_calls += 1
                     usage = raw_data.get("usageMetadata", {})
-                    self.total_prompt_tokens += usage.get("promptTokenCount", 0)
-                    self.total_completion_tokens += usage.get("candidatesTokenCount", 0)
+                    prompt_tokens = usage.get("promptTokenCount", 0)
+                    completion_tokens = usage.get("candidatesTokenCount", 0)
+                    total_tokens = usage.get("totalTokenCount", prompt_tokens + completion_tokens)
+                    self.total_prompt_tokens += prompt_tokens
+                    self.total_completion_tokens += completion_tokens
 
                     candidates = raw_data.get("candidates", [])
                     if candidates:
@@ -151,9 +156,14 @@ class ModelPlanner:
                             text_resp = text_resp[:-3]
                         text_resp = text_resp.strip()
                         parsed = json.loads(text_resp)
+                        parsed["model_used"] = m_name
+                        parsed["prompt_tokens"] = prompt_tokens
+                        parsed["completion_tokens"] = completion_tokens
+                        parsed["total_tokens"] = total_tokens
                         return parsed
                 elif resp.status == 429:
                     last_error = f"Model {m_name} quota exhausted (429)"
+                    time.sleep(2)
                     continue
                 else:
                     body = resp.read().decode("utf-8", errors="ignore")

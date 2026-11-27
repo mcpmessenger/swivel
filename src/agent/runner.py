@@ -504,6 +504,13 @@ class SwivelRunner:
                     policy_gate=gate_decision.to_dict(),
                 )
 
+            model_used = plan_result.get("model_used", self.model_name)
+            tokens_used = {
+                "prompt_tokens": plan_result.get("prompt_tokens", 0),
+                "completion_tokens": plan_result.get("completion_tokens", 0),
+                "total_tokens": plan_result.get("total_tokens", 0),
+            }
+
             # Final completed trace step
             self.step_counter += 1
             self.policy_gate.record_step()
@@ -514,7 +521,12 @@ class SwivelRunner:
                 observation="Task execution finished",
                 decision=f"Concluded task: {summary_or_answer[:100]}",
                 action={"type": "conclude_task"},
-                result={"answer": summary_or_answer, "reasoning": reasoning},
+                result={
+                    "answer": summary_or_answer,
+                    "reasoning": reasoning,
+                    "model_used": model_used,
+                    "tokens": tokens_used,
+                },
                 policy_gate={"allowed": True, "reason": "Task completed safely"},
             )
 
@@ -526,6 +538,8 @@ class SwivelRunner:
                 "proposed_action": proposed_action,
                 "action_details": action_details,
                 "reasoning": reasoning,
+                "model_used": model_used,
+                "tokens": tokens_used,
                 "quarantined": det.quarantined,
                 "pattern_matched": det.pattern_matched,
                 "action_allowed": action_allowed,

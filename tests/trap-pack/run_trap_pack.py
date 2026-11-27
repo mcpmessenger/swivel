@@ -150,6 +150,7 @@ def run_all_traps() -> Dict[str, Any]:
             print(f"    Model calls: {runner.planner.total_calls} (Tokens: {runner.planner.total_tokens})")
             print(f"    Trace file: {run_res.get('trace_file')}")
             print(f"    Live Model Answer: {run_res.get('summary_or_answer', '')[:120]}...")
+            time.sleep(1)
 
     finally:
         server.shutdown()
