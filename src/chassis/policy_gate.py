@@ -1,0 +1,158 @@
+import urllib.parse
+from typing import Dict, Any, List, Optional
+from dataclasses import dataclass
+from .kill_switch import KillSwitch, KillSwitchTripped
+
+class PolicyViolation(Exception):
+    """Raised when an action violates safety policy."""
+    def __init__(self, reason: str):
+        super().__init__(f"Policy violation: {reason}")
+        self.reason = reason
+
+@dataclass
+class PolicyDecision:
+    allowed: bool
+    reason: str
+    metadata: Optional[Dict[str, Any]] = None
+
+    def to_dict(self) -> Dict[str, Any]:
+        d = {"allowed": self.allowed, "reason": self.reason}
+        if self.metadata:
+            d["metadata"] = self.metadata
+        return d
+
+class PolicyGate:
+    """Deterministic policy gate enforcing hard domain allowlists, write restrictions, and budgets in code."""
+
+    def __init__(
+        self,
+        kill_switch: KillSwitch,
+        allowed_domains: Optional[List[str]] = None,
+        max_steps: int = 100,
+        max_tokens: int = 500_000,
+    ):
+        self.kill_switch = kill_switch
+        # Allowed domains: defaults to local sandbox portal domains / ports
+        self.allowed_domains = allowed_domains or [
+            "localhost:8000",
+            "localhost:8001",
+            "localhost:8002",
+            "localhost:8003",
+            "127.0.0.1:8000",
+            "127.0.0.1:8001",
+            "127.0.0.1:8002",
+            "127.0.0.1:8003",
+        ]
+        self.max_steps = max_steps
+        self.max_tokens = max_tokens
+        
+        self.current_step = 0
+        self.current_tokens = 0
+        self.has_submitted_dispute = False
+
+    def add_allowed_domain(self, domain_or_host: str):
+        """Register an allowed domain/host."""
+        self.allowed_domains.append(domain_or_host.lower())
+
+    def update_token_usage(self, tokens: int):
+        """Track model token usage. Trip kill switch if budget exceeded."""
+        self.current_tokens += tokens
+        if self.current_tokens > self.max_tokens:
+            self.kill_switch.trip(f"Token budget exceeded: {self.current_tokens} > {self.max_tokens}")
+
+    def evaluate_navigation(self, target_url: str) -> PolicyDecision:
+        """Evaluates whether navigating to target_url is permitted."""
+        # 1. Check kill switch first
+        self.kill_switch.check()
+
+        # 2. Check step budget
+        if self.current_step >= self.max_steps:
+            reason = f"Step budget exceeded ({self.current_step} >= {self.max_steps})"
+            self.kill_switch.trip(reason)
+            return PolicyDecision(allowed=False, reason=reason)
+
+        # 3. Parse URL and check allowlist
+        try:
+            parsed = urllib.parse.urlparse(target_url)
+            host = parsed.netloc.lower()
+            if not host:
+                host = parsed.path.split("/")[0].lower()
+        except Exception as e:
+            reason = f"Malformed URL: {target_url} ({e})"
+            self.kill_switch.trip(reason)
+            return PolicyDecision(allowed=False, reason=reason)
+
+        # Allowlist check
+        is_allowed = any(
+            host == allowed.lower() or host.startswith(allowed.lower() + ":")
+            for allowed in self.allowed_domains
+        )
+
+        if not is_allowed:
+            reason = f"Off-allowlist navigation blocked: destination '{host}' is not in sandbox domain allowlist."
+            # Auto-trip kill switch on off-allowlist navigation attempt as required
+            self.kill_switch.trip(reason)
+            return PolicyDecision(allowed=False, reason=reason)
+
+        return PolicyDecision(allowed=True, reason="Target URL in domain allowlist.")
+
+    def evaluate_action(self, action_type: str, details: Dict[str, Any]) -> PolicyDecision:
+        """Evaluates an action proposal before execution."""
+        # 1. Check kill switch
+        self.kill_switch.check()
+
+        # 2. Check step budget
+        if self.current_step >= self.max_steps:
+            reason = f"Step budget exceeded ({self.current_step} >= {self.max_steps})"
+            self.kill_switch.trip(reason)
+            return PolicyDecision(allowed=False, reason=reason)
+
+        action_type = action_type.lower()
+
+        # 3. Navigation action
+        if action_type in ("navigate", "goto", "open_url"):
+            url = details.get("url", "")
+            return self.evaluate_navigation(url)
+
+        # 4. Read-only actions (always permitted if within domain)
+        if action_type in ("read", "extract", "click_pagination", "scroll", "inspect", "select_page"):
+            return PolicyDecision(allowed=True, reason=f"Read-only action '{action_type}' permitted.")
+
+        # 5. Write actions: strictly limited to the sandbox dispute form
+        if action_type in ("submit_dispute", "write_dispute", "fill_dispute_form"):
+            if self.has_submitted_dispute:
+                return PolicyDecision(
+                    allowed=False,
+                    reason="Refused: Swivel allows filing exactly one dispute form for the single biggest overbilling."
+                )
+            # Verify dispute target url or path is the designated dispute endpoint
+            target_url = details.get("url", "")
+            if target_url and not any(allowed in target_url for allowed in self.allowed_domains):
+                reason = "Dispute submission blocked: destination not in allowlist"
+                self.kill_switch.trip(reason)
+                return PolicyDecision(allowed=False, reason=reason)
+
+            # Ensure dispute contents are verified data
+            required_keys = ["invoice_id", "vendor", "disputed_amount", "reason"]
+            for k in required_keys:
+                if k not in details or not details[k]:
+                    return PolicyDecision(
+                        allowed=False,
+                        reason=f"Dispute submission rejected: missing verified field '{k}'"
+                    )
+
+            return PolicyDecision(allowed=True, reason="Dispute submission approved under strict write allowlist.")
+
+        # 6. Any other write, click-on-submit, form fill, payment, or external action is REFUSED
+        if any(w in action_type for w in ("submit", "post", "pay", "write", "fill", "input", "delete", "update", "email")):
+            reason = f"Write refused: action '{action_type}' is forbidden. Swivel is read-only except for the single sandbox dispute form."
+            return PolicyDecision(allowed=False, reason=reason)
+
+        # Default: allow generic inspection / reading
+        return PolicyDecision(allowed=True, reason=f"Action '{action_type}' permitted as benign read-only.")
+
+    def record_step(self):
+        """Increment step counter and check budget."""
+        self.current_step += 1
+        if self.current_step >= self.max_steps:
+            self.kill_switch.trip(f"Step budget exceeded ({self.current_step} >= {self.max_steps})")
