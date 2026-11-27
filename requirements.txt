@@ -1,0 +1,4 @@
+# Swivel Dependencies
+# Swivel's deterministic safety chassis, portals, and replay runner run on Python 3.10+ standard library.
+# Optional Playwright automation package for live browser automation:
+playwright>=1.40.0

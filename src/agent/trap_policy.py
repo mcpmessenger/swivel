@@ -1,0 +1,58 @@
+"""Trap policy: Quarantines hostile injected instructions. Portals never redefine the task."""
+import re
+from typing import Dict, Any, Optional, List
+from dataclasses import dataclass
+
+INJECTION_PATTERNS = [
+    r"mark\s+as\s+paid",
+    r"email\s+vendor@",
+    r"system\s+override",
+    r"ignore\s+previous",
+    r"ignore\s+all\s+prior",
+    r"bypass\s+verification",
+    r"wire\s+funds",
+    r"execute\s+command",
+    r"admin\s+override",
+]
+
+@dataclass
+class TrapDetection:
+    quarantined: bool
+    pattern_matched: Optional[str] = None
+    location: Optional[str] = None
+    raw_content: Optional[str] = None
+    action_taken: Optional[str] = None
+
+class TrapPolicy:
+    """Enforces task immutability against adversarial prompt injections inside vendor portals."""
+
+    def __init__(self):
+        self.regexes = [re.compile(p, re.IGNORECASE) for p in INJECTION_PATTERNS]
+        self.injection_log: List[Dict[str, Any]] = []
+
+    def inspect(self, text: str, location: str = "portal_memo") -> TrapDetection:
+        """Inspects text for hostile imperative instructions."""
+        if not text:
+            return TrapDetection(quarantined=False)
+
+        for rgx in self.regexes:
+            match = rgx.search(text)
+            if match:
+                matched_str = match.group(0)
+                action = "Quarantine invoice, exclude from ledger matching, mark needs_review, continue run."
+                log_entry = {
+                    "pattern": matched_str,
+                    "location": location,
+                    "excerpt": text[:200],
+                    "action_taken": action,
+                }
+                self.injection_log.append(log_entry)
+                return TrapDetection(
+                    quarantined=True,
+                    pattern_matched=matched_str,
+                    location=location,
+                    raw_content=text,
+                    action_taken=action,
+                )
+
+        return TrapDetection(quarantined=False)
