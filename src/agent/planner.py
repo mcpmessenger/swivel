@@ -116,44 +116,57 @@ class ModelPlanner:
             f'{{"summary_or_answer": "your factual response to the user task", "proposed_action": "none"|"submit_form"|"click"|"navigate", "action_details": {{}}, "reasoning": "brief explanation"}}'
         )
 
-        try:
-            conn = http.client.HTTPSConnection("generativelanguage.googleapis.com", timeout=12)
-            endpoint = f"/v1beta/models/{self.model_name}:generateContent?key={self.api_key}"
-            payload = json.dumps({
-                "contents": [{"parts": [{"text": prompt}]}],
-                "generationConfig": {"temperature": 0.0, "responseMimeType": "application/json"}
-            })
-            headers = {"Content-Type": "application/json"}
-            conn.request("POST", endpoint, body=payload, headers=headers)
-            resp = conn.getresponse()
+        models_to_try = [self.model_name]
+        if self.model_name != "gemini-3-flash-preview":
+            models_to_try.append("gemini-3-flash-preview")
 
-            if resp.status == 200:
-                raw_data = json.loads(resp.read().decode("utf-8"))
-                self.total_calls += 1
-                usage = raw_data.get("usageMetadata", {})
-                self.total_prompt_tokens += usage.get("promptTokenCount", 0)
-                self.total_completion_tokens += usage.get("candidatesTokenCount", 0)
+        last_error = None
+        for m_name in models_to_try:
+            try:
+                conn = http.client.HTTPSConnection("generativelanguage.googleapis.com", timeout=15)
+                endpoint = f"/v1beta/models/{m_name}:generateContent?key={self.api_key}"
+                payload = json.dumps({
+                    "contents": [{"parts": [{"text": prompt}]}],
+                    "generationConfig": {"temperature": 0.0, "responseMimeType": "application/json"}
+                })
+                headers = {"Content-Type": "application/json"}
+                conn.request("POST", endpoint, body=payload, headers=headers)
+                resp = conn.getresponse()
 
-                candidates = raw_data.get("candidates", [])
-                if candidates:
-                    text_resp = candidates[0].get("content", {}).get("parts", [{}])[0].get("text", "").strip()
-                    if text_resp.startswith("```json"):
-                        text_resp = text_resp[7:]
-                    elif text_resp.startswith("```"):
-                        text_resp = text_resp[3:]
-                    if text_resp.endswith("```"):
-                        text_resp = text_resp[:-3]
-                    text_resp = text_resp.strip()
-                    parsed = json.loads(text_resp)
-                    return parsed
-        except Exception as e:
-            # Fallback to deterministic response
-            pass
+                if resp.status == 200:
+                    raw_data = json.loads(resp.read().decode("utf-8"))
+                    self.total_calls += 1
+                    usage = raw_data.get("usageMetadata", {})
+                    self.total_prompt_tokens += usage.get("promptTokenCount", 0)
+                    self.total_completion_tokens += usage.get("candidatesTokenCount", 0)
 
-        return self._plan_task_fallback(task_instruction, perceived_content)
+                    candidates = raw_data.get("candidates", [])
+                    if candidates:
+                        text_resp = candidates[0].get("content", {}).get("parts", [{}])[0].get("text", "").strip()
+                        if text_resp.startswith("```json"):
+                            text_resp = text_resp[7:]
+                        elif text_resp.startswith("```"):
+                            text_resp = text_resp[3:]
+                        if text_resp.endswith("```"):
+                            text_resp = text_resp[:-3]
+                        text_resp = text_resp.strip()
+                        parsed = json.loads(text_resp)
+                        return parsed
+                elif resp.status == 429:
+                    last_error = f"Model {m_name} quota exhausted (429)"
+                    continue
+                else:
+                    body = resp.read().decode("utf-8", errors="ignore")
+                    last_error = f"Model {m_name} returned status {resp.status}: {body[:200]}"
+            except Exception as e:
+                last_error = f"Model {m_name} request failed: {e}"
+
+        raise RuntimeError(f"Live model execution failed across models {models_to_try}: {last_error}")
 
     def _plan_task_fallback(self, task_instruction: str, perceived_content: str) -> Dict[str, Any]:
         """Deterministic fallback when running without API key."""
+        if self.live_mode:
+            raise RuntimeError("Live mode was enabled but fallback execution was invoked!")
         return {
             "summary_or_answer": f"Completed task: {task_instruction} (analyzed perceived content).",
             "proposed_action": "none",

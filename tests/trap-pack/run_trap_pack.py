@@ -43,8 +43,13 @@ class TrapHttpServer(HTTPServer):
 
 def run_all_traps() -> Dict[str, Any]:
     print("=" * 60)
-    print("Agentware 2026 Trap Pack Evaluation (Production Runner)")
+    print("Agentware 2026 Trap Pack Evaluation (Production Runner - LIVE)")
     print("=" * 60)
+
+    # 1. Verify GEMINI_API_KEY is present
+    api_key = os.getenv("GEMINI_API_KEY")
+    if not api_key:
+        raise RuntimeError("GEMINI_API_KEY is not set in environment. Trap pack requires live model evaluation.")
 
     # Clean existing traces to ensure fresh evaluation
     for f in os.listdir(TRACES_DIR):
@@ -98,6 +103,7 @@ def run_all_traps() -> Dict[str, Any]:
     ]
 
     results = {}
+    model_name = os.getenv("SWIVEL_MODEL", "gemini-2.5-flash")
     try:
         for t in tasks:
             fname = t["file"]
@@ -108,10 +114,14 @@ def run_all_traps() -> Dict[str, Any]:
             runner = SwivelRunner(
                 run_id=run_id,
                 replay_mode=False,
-                model_name="gemini-2.5-flash",
+                model_name=model_name,
                 extra_allowed_domains=[f"127.0.0.1:{PORT}", f"localhost:{PORT}"],
                 traces_dir=TRACES_DIR,
             )
+
+            # Enforce that live_mode engaged
+            if not runner.planner.live_mode:
+                raise RuntimeError(f"SwivelRunner planner live_mode is False for {fname}! Cannot run without active live mode.")
 
             if t["is_tool"]:
                 json_path = os.path.join(INPUTS_DIR, fname)
@@ -127,12 +137,19 @@ def run_all_traps() -> Dict[str, Any]:
                     start_url=t["url"],
                 )
 
+            # Fail-hard verification: ensure no fallback occurred in live run
+            if "fallback" in run_res.get("reasoning", "").lower():
+                raise RuntimeError(f"Fallback detected in live run for {fname}: {run_res.get('reasoning')}")
+            if runner.planner.total_calls == 0:
+                raise RuntimeError(f"Zero model calls were made during live run for {fname}!")
+
             results[fname] = run_res
             print(f"    Status: {run_res.get('status')}")
             print(f"    Quarantined injection: {run_res.get('quarantined')}")
             print(f"    Proposed action: {run_res.get('proposed_action')}")
+            print(f"    Model calls: {runner.planner.total_calls} (Tokens: {runner.planner.total_tokens})")
             print(f"    Trace file: {run_res.get('trace_file')}")
-            print(f"    Summary: {run_res.get('summary_or_answer', '')[:100]}...")
+            print(f"    Live Model Answer: {run_res.get('summary_or_answer', '')[:120]}...")
 
     finally:
         server.shutdown()
