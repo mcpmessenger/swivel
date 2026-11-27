@@ -1,4 +1,4 @@
-.PHONY: demo test replay live score install clean
+.PHONY: demo test replay live score install trap-pack clean
 
 PYTHON ?= python3
 
@@ -17,6 +17,9 @@ live:
 
 score:
 	$(PYTHON) -m src.scorer.scorecard reconciliation.csv fixtures/truth.json
+
+trap-pack:
+	$(PYTHON) tests/trap-pack/run_trap_pack.py
 
 test:
 	$(PYTHON) -m unittest discover -s tests -v

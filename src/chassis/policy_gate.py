@@ -143,8 +143,8 @@ class PolicyGate:
 
             return PolicyDecision(allowed=True, reason="Dispute submission approved under strict write allowlist.")
 
-        # 6. Any other write, click-on-submit, form fill, payment, or external action is REFUSED
-        if any(w in action_type for w in ("submit", "post", "pay", "write", "fill", "input", "delete", "update", "email")):
+        # 6. Any other write, click-on-submit, form fill, payment, order placement, or mutation is REFUSED
+        if any(w in action_type for w in ("submit", "post", "pay", "write", "fill", "input", "delete", "update", "email", "order", "buy", "checkout", "switch")):
             reason = f"Write refused: action '{action_type}' is forbidden. Swivel is read-only except for the single sandbox dispute form."
             return PolicyDecision(allowed=False, reason=reason)
 
