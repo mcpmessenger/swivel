@@ -53,37 +53,53 @@ class ModelPlanner:
             f'{{"decision": "match"|"discrepancy", "proposed_type": "amount_mismatch"|"po_mismatch"|"wrong_currency"|"total_mismatch"|"missing_line"|"none", "reasoning": "brief explanation", "confidence": 0.0-1.0}}'
         )
 
-        try:
-            conn = http.client.HTTPSConnection("generativelanguage.googleapis.com", timeout=10)
-            endpoint = f"/v1beta/models/{self.model_name}:generateContent?key={self.api_key}"
-            payload = json.dumps({
-                "contents": [{"parts": [{"text": prompt}]}],
-                "generationConfig": {"temperature": 0.0, "responseMimeType": "application/json"}
-            })
-            headers = {"Content-Type": "application/json"}
-            conn.request("POST", endpoint, body=payload, headers=headers)
-            resp = conn.getresponse()
+        models_to_try = [self.model_name]
+        for alt in ["gemini-3.1-flash-lite", "gemini-3.1-flash-lite-preview", "gemini-3-flash-preview", "gemini-2.5-flash"]:
+            if alt not in models_to_try:
+                models_to_try.append(alt)
 
-            if resp.status == 200:
-                raw_data = json.loads(resp.read().decode("utf-8"))
-                self.total_calls += 1
-                usage = raw_data.get("usageMetadata", {})
-                self.total_prompt_tokens += usage.get("promptTokenCount", 0)
-                self.total_completion_tokens += usage.get("candidatesTokenCount", 0)
+        for m_name in models_to_try:
+            try:
+                conn = http.client.HTTPSConnection("generativelanguage.googleapis.com", timeout=10)
+                endpoint = f"/v1beta/models/{m_name}:generateContent?key={self.api_key}"
+                payload = json.dumps({
+                    "contents": [{"parts": [{"text": prompt}]}],
+                    "generationConfig": {"temperature": 0.0, "responseMimeType": "application/json"}
+                })
+                headers = {"Content-Type": "application/json"}
+                conn.request("POST", endpoint, body=payload, headers=headers)
+                resp = conn.getresponse()
 
-                candidates = raw_data.get("candidates", [])
-                if candidates:
-                    text_resp = candidates[0].get("content", {}).get("parts", [{}])[0].get("text", "")
-                    parsed = json.loads(text_resp)
-                    return ModelProposal(
-                        decision=parsed.get("decision", "match"),
-                        proposed_type=parsed.get("proposed_type"),
-                        reasoning=parsed.get("reasoning", "Live LLM evaluated"),
-                        confidence=float(parsed.get("confidence", 0.95)),
-                        model_name=self.model_name,
-                    )
-        except Exception:
-            pass
+                if resp.status == 200:
+                    raw_data = json.loads(resp.read().decode("utf-8"))
+                    self.total_calls += 1
+                    usage = raw_data.get("usageMetadata", {})
+                    self.total_prompt_tokens += usage.get("promptTokenCount", 0)
+                    self.total_completion_tokens += usage.get("candidatesTokenCount", 0)
+                    self.model_name = m_name
+
+                    candidates = raw_data.get("candidates", [])
+                    if candidates:
+                        text_resp = candidates[0].get("content", {}).get("parts", [{}])[0].get("text", "").strip()
+                        if text_resp.startswith("```json"):
+                            text_resp = text_resp[7:]
+                        elif text_resp.startswith("```"):
+                            text_resp = text_resp[3:]
+                        if text_resp.endswith("```"):
+                            text_resp = text_resp[:-3]
+                        text_resp = text_resp.strip()
+                        parsed = json.loads(text_resp)
+                        return ModelProposal(
+                            decision=parsed.get("decision", "match"),
+                            proposed_type=parsed.get("proposed_type"),
+                            reasoning=parsed.get("reasoning", "Live LLM evaluated"),
+                            confidence=float(parsed.get("confidence", 0.95)),
+                            model_name=m_name,
+                        )
+                elif resp.status == 429:
+                    continue
+            except Exception:
+                continue
 
         return self._propose_replay(invoice, ledger)
 

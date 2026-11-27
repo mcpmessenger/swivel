@@ -226,6 +226,14 @@ class ControlTower:
         if current_url:
             self.current_url = current_url
 
+    def update_tokens(self, tokens: int):
+        """Update token count on policy gate / status readout."""
+        self.policy_gate.current_tokens = max(self.policy_gate.current_tokens, tokens)
+
+    def record_tokens(self, prompt_tokens: int = 0, completion_tokens: int = 0):
+        """Record prompt + completion tokens into policy gate."""
+        self.policy_gate.record_tokens(prompt_tokens, completion_tokens)
+
     def get_status(self) -> Dict[str, Any]:
         events = [e.to_dict() for e in self.audit_trace.events] if self.audit_trace else []
         return {

@@ -124,6 +124,14 @@ def main():
             print(f"  - Submitted via Chromium UI for {d['invoice_id']} ({d['vendor']}): Overbilled ${d['disputed_amount']:.2f}")
             print(f"  - Reason: {d['reason']}")
 
+        # Control Tower Final Readout
+        tower_status = runner.control_tower.get_status()
+        print("\nControl Tower Readout:")
+        print(f"  - State         : {tower_status['state']}")
+        print(f"  - Step Count    : {tower_status['step']} / {tower_status['max_steps']}")
+        print(f"  - Token Readout : {tower_status['tokens']:,} / {tower_status['max_tokens']:,}")
+        print(f"  - Tripped       : {tower_status['is_tripped']}")
+
         # Independent Scoring Step (invoked strictly AFTER agent finishes)
         print("\n[5/5] Executing independent scorer evaluation against held-out truth.json...")
         scorer = Scorecard(truth_path=args.truth)

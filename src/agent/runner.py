@@ -299,7 +299,16 @@ class SwivelRunner:
                 extracted_invoices=self.extracted_invoices,
                 trace_step_map=self.trace_step_map,
                 planner=self.planner,
+                policy_gate=self.policy_gate,
+                control_tower=self.control_tower,
             )
+
+            # Record cumulative model tokens into PolicyGate & Control Tower
+            self.policy_gate.record_tokens(
+                self.planner.total_prompt_tokens,
+                self.planner.total_completion_tokens,
+            )
+            self.control_tower.update_tokens(self.planner.total_tokens)
 
             # =================================================================
             # 4. State: MATCHING -> REPORTING
@@ -365,6 +374,11 @@ class SwivelRunner:
             # 5. State: REPORTING -> COMPLETED
             self.state_machine.transition_to(AgentState.COMPLETED, "Reconciliation outputs validated")
             self.control_tower.update_state("COMPLETED")
+            self.policy_gate.record_tokens(
+                self.planner.total_prompt_tokens,
+                self.planner.total_completion_tokens,
+            )
+            self.control_tower.update_tokens(self.planner.total_tokens)
 
             return {
                 "status": "COMPLETED",

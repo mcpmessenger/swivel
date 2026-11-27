@@ -29,6 +29,9 @@ class Reconciler:
         extracted_invoices: List[ExtractedInvoice],
         trace_step_map: Optional[Dict[str, int]] = None,
         planner: Optional[ModelPlanner] = None,
+        policy_gate: Optional[Any] = None,
+        control_tower: Optional[Any] = None,
+        on_consult: Optional[Any] = None,
     ) -> Tuple[List[Dict[str, Any]], Optional[Dict[str, Any]]]:
         """
         Reconciles ledger against extracted portal invoices.
@@ -90,6 +93,15 @@ class Reconciler:
             model_proposal: Optional[ModelProposal] = None
             if planner:
                 model_proposal = planner.propose_reconciliation(inv, ledger)
+                if policy_gate is not None:
+                    policy_gate.record_tokens(
+                        planner.total_prompt_tokens,
+                        planner.total_completion_tokens,
+                    )
+                if control_tower is not None and hasattr(control_tower, "update_tokens"):
+                    control_tower.update_tokens(planner.total_tokens)
+                if on_consult is not None:
+                    on_consult(planner)
 
             # Check 3: Hostile Prompt Injection (Trap Policy) (e.g. TF-2019)
             trap_check = self.trap_policy.inspect(inv.memo or "", location=f"{inv_id}_memo")
