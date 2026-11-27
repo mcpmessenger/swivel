@@ -5,7 +5,7 @@ import threading
 import urllib.parse
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from typing import Dict, Any, List, Optional
-from .template import render_portal_page, render_dispute_form
+from .template import render_portal_page, render_dispute_form, render_login_page
 
 class PortalHandler(BaseHTTPRequestHandler):
     def log_message(self, format, *args):
@@ -20,21 +20,28 @@ class PortalHandler(BaseHTTPRequestHandler):
         path = parsed.path
         query = urllib.parse.parse_qs(parsed.query)
 
+        # Route: Login page GET
+        if path == "/login":
+            html = render_login_page(self.config["vendor_name"])
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.end_headers()
+            self.wfile.write(html.encode("utf-8"))
+            return
+
         # Quirk: Tidewater session expiry mid-run
         if self.config.get("quirk_type") == "infinite_cards":
             self.server.request_count += 1
             if self.server.session_expired:
-                # Return 401 Session Expired
+                # Render browser login page
+                html = render_login_page(self.config["vendor_name"])
                 self.send_response(401)
-                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.end_headers()
-                self.wfile.write(json.dumps({
-                    "error": "SESSION_EXPIRED",
-                    "message": "Session expired after inactivity. Re-authenticate at /login",
-                }).encode("utf-8"))
+                self.wfile.write(html.encode("utf-8"))
                 return
             elif self.server.request_count == 12:
-                # Expire the session on 12th request to test bounded retry
+                # Expire the session on 12th request to test browser re-login flow
                 self.server.session_expired = True
 
         # Route: Dispute Form GET
@@ -54,13 +61,15 @@ class PortalHandler(BaseHTTPRequestHandler):
                 self.send_response(404)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.end_headers()
-                self.wfile.write(b"<h1>404 Not Found</h1><p>Invoice not found in billing directory.</p>")
+                self.wfile.write(b"<!DOCTYPE html><html><head><title>404 Not Found</title></head><body><h1 id=\"error-code\">404 Not Found</h1><p id=\"error-msg\">Invoice not found in billing directory.</p></body></html>")
                 return
 
             inv = self.server.invoices_by_id.get(invoice_id)
             if not inv:
                 self.send_response(404)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.end_headers()
+                self.wfile.write(b"<h1>404 Not Found</h1>")
                 return
 
             html = render_portal_page(
@@ -73,17 +82,6 @@ class PortalHandler(BaseHTTPRequestHandler):
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.end_headers()
             self.wfile.write(html.encode("utf-8"))
-            return
-
-        # Route: API Invoices JSON list
-        if path == "/api/invoices":
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.end_headers()
-            self.wfile.write(json.dumps({
-                "vendor": self.config["vendor_name"],
-                "invoices": self.server.invoices,
-            }).encode("utf-8"))
             return
 
         # Route: Main invoice list / table
@@ -114,13 +112,15 @@ class PortalHandler(BaseHTTPRequestHandler):
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
 
-        # Login / Re-auth endpoint
-        if path == "/login" or path == "/api/login":
+        # Login / Re-auth endpoint via browser form submit
+        if path == "/login":
+            content_length = int(self.headers.get("Content-Length", 0))
+            body = self.rfile.read(content_length).decode("utf-8") if content_length > 0 else ""
             self.server.session_expired = False
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
+            # Redirect back to home page after browser login
+            self.send_response(302)
+            self.send_header("Location", "/")
             self.end_headers()
-            self.wfile.write(json.dumps({"status": "authenticated", "session": "active"}).encode("utf-8"))
             return
 
         # Dispute form submission (The ONLY write allowlisted destination)

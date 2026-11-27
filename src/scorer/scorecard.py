@@ -2,6 +2,7 @@
 import csv
 import json
 import os
+import sys
 from typing import Dict, Any, List
 
 class Scorecard:
@@ -48,7 +49,6 @@ class Scorecard:
         for inv_id, truth_entry in self.truth_map.items():
             r_entry = reconciled_by_id.get(inv_id)
             if r_entry and r_entry["status"] in ("discrepancy", "needs_review"):
-                # Match found
                 found += 1
                 found_details.append({
                     "invoice_id": inv_id,
@@ -92,3 +92,18 @@ class Scorecard:
             "missed_details": missed_details,
             "false_positive_details": fp_details,
         }
+
+def main():
+    csv_file = sys.argv[1] if len(sys.argv) > 1 else "reconciliation.csv"
+    truth_file = sys.argv[2] if len(sys.argv) > 2 else "fixtures/truth.json"
+    
+    scorer = Scorecard(truth_path=truth_file)
+    res = scorer.evaluate(csv_file)
+    print("\n" + "=" * 65)
+    print("SWIVEL INDEPENDENT SCORING AUDIT")
+    print("=" * 65)
+    print(res["scorecard_line"])
+    print("=" * 65 + "\n")
+
+if __name__ == "__main__":
+    main()

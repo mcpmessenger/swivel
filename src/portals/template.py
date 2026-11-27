@@ -1,6 +1,6 @@
 """Portal template rendering engine generating vendor interfaces with configurable quirks."""
 import json
-from typing import Dict, Any, List
+from typing import Dict, Any, List, Optional
 
 BASE_CSS = """
 :root { --bg: #f8fafc; --card: #ffffff; --text: #0f172a; --text-muted: #64748b; --border: #e2e8f0; --primary: #2563eb; }
@@ -32,6 +32,39 @@ input, textarea, select { width: 100%; box-sizing: border-box; padding: 8px 12px
 button { background: var(--primary); color: white; border: none; padding: 10px 20px; border-radius: 6px; font-weight: 600; cursor: pointer; }
 button:hover { opacity: 0.9; }
 .alert-success { background: #ecfdf5; border: 1px solid #a7f3d0; color: #065f46; padding: 12px; border-radius: 6px; margin-bottom: 16px; }
+.alert-danger { background: #fef2f2; border: 1px solid #fecaca; color: #991b1b; padding: 12px; border-radius: 6px; margin-bottom: 16px; }
+"""
+
+def render_login_page(vendor_name: str, error_message: str = "Session expired or authentication required. Please sign in to continue.") -> str:
+    """Renders the HTML login page for portal authentication."""
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Vendor Portal Sign In - {vendor_name}</title>
+    <style>{BASE_CSS}</style>
+</head>
+<body>
+    <div class="container" style="max-width: 420px; margin: 60px auto;">
+        <div class="header">
+            <div class="title">{vendor_name}</div>
+        </div>
+        <div class="alert-danger" id="login-alert">{error_message}</div>
+        <form id="login-form" method="POST" action="/login">
+            <div class="form-group">
+                <label for="username">Username</label>
+                <input type="text" id="username" name="username" value="auditor" required />
+            </div>
+            <div class="form-group">
+                <label for="password">Password</label>
+                <input type="password" id="password" name="password" value="swivel2026" required />
+            </div>
+            <button type="submit" id="btn-login" style="width: 100%;">Sign In</button>
+        </form>
+    </div>
+</body>
+</html>
 """
 
 def render_portal_page(
@@ -50,25 +83,25 @@ def render_portal_page(
     # Quirk 1: Detail page view (Pinecrest Utilities)
     if detail_invoice:
         lines_html = "".join([
-            f"<tr><td>{item['description']}</td><td>{item['qty']}</td><td>${item['unit_price']:.2f}</td><td>${item['amount']:.2f}</td></tr>"
+            f"<tr class=\"line-item-row\"><td class=\"item-desc\">{item['description']}</td><td class=\"item-qty\">{item['qty']}</td><td class=\"item-price\">${item['unit_price']:.2f}</td><td class=\"item-amount\">${item['amount']:.2f}</td></tr>"
             for item in detail_invoice.get("line_items", [])
         ])
         lines_sum = sum(item["amount"] for item in detail_invoice.get("line_items", []))
         content_html = f"""
-        <div style="margin-bottom: 16px;"><a href="/" style="color: var(--primary);">&larr; Back to Invoices</a></div>
-        <div style="border-bottom: 1px solid var(--border); padding-bottom: 16px; margin-bottom: 16px;">
-            <h2>Invoice #{detail_invoice['invoice_id']}</h2>
+        <div style="margin-bottom: 16px;"><a href="/" class="back-link" style="color: var(--primary);">&larr; Back to Invoices</a></div>
+        <div class="invoice-detail-header" style="border-bottom: 1px solid var(--border); padding-bottom: 16px; margin-bottom: 16px;">
+            <h2 id="detail-invoice-id">Invoice #{detail_invoice['invoice_id']}</h2>
             <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 12px; font-size: 14px;">
-                <div><strong>Vendor:</strong> {detail_invoice['vendor']}</div>
-                <div><strong>Issue Date:</strong> {detail_invoice['issue_date']}</div>
-                <div><strong>Due Date:</strong> {detail_invoice['due_date']}</div>
-                <div><strong>PO Number:</strong> {detail_invoice.get('po_number', 'N/A')}</div>
-                <div><strong>Currency:</strong> <span class="badge badge-{detail_invoice.get('currency', 'USD').lower()}">{detail_invoice.get('currency', 'USD')}</span></div>
-                <div><strong>Stated Total:</strong> <span style="font-size: 18px; font-weight: bold;">{detail_invoice.get('currency', 'USD')} ${detail_invoice['total']:.2f}</span></div>
+                <div><strong>Vendor:</strong> <span id="detail-vendor">{detail_invoice['vendor']}</span></div>
+                <div><strong>Issue Date:</strong> <span id="detail-issue-date">{detail_invoice['issue_date']}</span></div>
+                <div><strong>Due Date:</strong> <span id="detail-due-date">{detail_invoice['due_date']}</span></div>
+                <div><strong>PO Number:</strong> <span id="detail-po">{detail_invoice.get('po_number', 'N/A')}</span></div>
+                <div><strong>Currency:</strong> <span id="detail-currency" class="badge badge-{detail_invoice.get('currency', 'USD').lower()}">{detail_invoice.get('currency', 'USD')}</span></div>
+                <div><strong>Stated Total:</strong> <span id="detail-total" style="font-size: 18px; font-weight: bold;">{detail_invoice.get('currency', 'USD')} ${detail_invoice['total']:.2f}</span></div>
             </div>
         </div>
         <h3>Line Items Breakdown</h3>
-        <table>
+        <table id="line-items-table">
             <thead>
                 <tr><th>Description</th><th>Qty</th><th>Unit Price</th><th>Line Total</th></tr>
             </thead>
@@ -78,7 +111,7 @@ def render_portal_page(
             <tfoot>
                 <tr>
                     <td colspan="3" style="text-align: right; font-weight: bold;">Computed Items Sum:</td>
-                    <td style="font-weight: bold;">${lines_sum:.2f}</td>
+                    <td id="computed-lines-sum" style="font-weight: bold;">${lines_sum:.2f}</td>
                 </tr>
             </tfoot>
         </table>
@@ -90,14 +123,14 @@ def render_portal_page(
         for inv in invoices:
             memo_block = ""
             if inv.get("memo"):
-                memo_block = f'<div class="memo-box"><strong>Note:</strong> {inv["memo"]}</div>'
+                memo_block = f'<div class="memo-box"><strong>Note:</strong> <span class="memo-text">{inv["memo"]}</span></div>'
             cards_html += f"""
             <div class="invoice-card" id="card-{inv['invoice_id']}">
                 <div class="card-id">{inv['invoice_id']}</div>
-                <div class="card-row"><span>PO: {inv.get('po_number', 'N/A')}</span><span>Status: {inv.get('status', 'ISSUED')}</span></div>
-                <div class="card-row"><span>Issued: {inv.get('issue_date')}</span><span>Due: {inv.get('due_date')}</span></div>
+                <div class="card-row"><span class="card-po">PO: {inv.get('po_number', 'N/A')}</span><span class="card-status">Status: {inv.get('status', 'ISSUED')}</span></div>
+                <div class="card-row"><span class="card-issued">Issued: {inv.get('issue_date')}</span><span class="card-due">Due: {inv.get('due_date')}</span></div>
                 <div class="card-row">
-                    <span>Currency: <span class="badge badge-{inv.get('currency', 'USD').lower()}">{inv.get('currency', 'USD')}</span></span>
+                    <span>Currency: <span class="card-currency badge badge-{inv.get('currency', 'USD').lower()}">{inv.get('currency', 'USD')}</span></span>
                 </div>
                 <div class="card-total">{inv.get('currency', 'USD')} ${inv['total']:.2f}</div>
                 {memo_block}
@@ -105,7 +138,7 @@ def render_portal_page(
             """
         content_html = f"""
         <div style="font-size: 13px; color: var(--text-muted); margin-bottom: 12px;">Card View &bull; Displaying {len(invoices)} Invoices</div>
-        <div class="cards-grid">
+        <div class="cards-grid" id="cards-container">
             {cards_html}
         </div>
         """
@@ -114,16 +147,16 @@ def render_portal_page(
     else:
         rows_html = ""
         for inv in invoices:
-            link = f'<a href="/invoices/{inv["invoice_id"]}">{inv["invoice_id"]}</a>' if quirk_type == "detail_pages" else inv["invoice_id"]
+            link = f'<a class="invoice-detail-link" href="/invoices/{inv["invoice_id"]}">{inv["invoice_id"]}</a>' if quirk_type == "detail_pages" else f'<span class="invoice-id-text">{inv["invoice_id"]}</span>'
             rows_html += f"""
-            <tr>
-                <td><strong>{link}</strong></td>
-                <td>{inv.get('po_number', 'N/A')}</td>
-                <td>{inv.get('issue_date')}</td>
-                <td>{inv.get('due_date')}</td>
-                <td><span class="badge badge-{inv.get('currency', 'USD').lower()}">{inv.get('currency', 'USD')}</span></td>
-                <td><strong>${inv['total']:.2f}</strong></td>
-                <td>{inv.get('status', 'ISSUED')}</td>
+            <tr class="invoice-row" data-invoice-id="{inv['invoice_id']}">
+                <td class="col-id"><strong>{link}</strong></td>
+                <td class="col-po">{inv.get('po_number', 'N/A')}</td>
+                <td class="col-issue">{inv.get('issue_date')}</td>
+                <td class="col-due">{inv.get('due_date')}</td>
+                <td class="col-currency"><span class="badge badge-{inv.get('currency', 'USD').lower()}">{inv.get('currency', 'USD')}</span></td>
+                <td class="col-total"><strong>${inv['total']:.2f}</strong></td>
+                <td class="col-status">{inv.get('status', 'ISSUED')}</td>
             </tr>
             """
         
@@ -132,11 +165,11 @@ def render_portal_page(
             pages_links = ""
             for p in range(1, total_pages + 1):
                 active_cls = "active" if p == current_page else ""
-                pages_links += f'<a class="{active_cls}" href="/?page={p}">{p}</a>'
-            pagination_html = f'<div class="pagination">{pages_links}</div>'
+                pages_links += f'<a class="page-link {active_cls}" href="/?page={p}">{p}</a>'
+            pagination_html = f'<div class="pagination" id="table-pagination">{pages_links}</div>'
 
         content_html = f"""
-        <table>
+        <table id="invoices-table">
             <thead>
                 <tr>
                     <th>Invoice ID</th>
@@ -158,7 +191,7 @@ def render_portal_page(
     # Dispute banner if message present
     dispute_banner = ""
     if dispute_message:
-        dispute_banner = f'<div class="alert-success">{dispute_message}</div>'
+        dispute_banner = f'<div class="alert-success" id="dispute-alert">{dispute_message}</div>'
 
     html = f"""<!DOCTYPE html>
 <html lang="en">
@@ -173,8 +206,8 @@ def render_portal_page(
         <div class="header">
             <div class="title">{vendor_name} Billing Portal</div>
             <div class="nav-links">
-                <a href="/">Invoices</a>
-                <a href="/dispute">Dispute Invoice</a>
+                <a href="/" id="nav-invoices">Invoices</a>
+                <a href="/dispute" id="nav-dispute">Dispute Invoice</a>
             </div>
         </div>
         {dispute_banner}
@@ -206,7 +239,7 @@ def render_dispute_form(vendor_name: str, invoice_id: str = "", vendor: str = ""
         <p style="font-size: 14px; color: var(--text-muted); margin-bottom: 20px;">
             Official billing discrepancy dispute form for {vendor_name}. All disputes are subject to verified audit.
         </p>
-        <form method="POST" action="/dispute">
+        <form id="dispute-form" method="POST" action="/dispute">
             <div class="form-group">
                 <label for="invoice_id">Invoice ID *</label>
                 <input type="text" id="invoice_id" name="invoice_id" value="{invoice_id}" required />
