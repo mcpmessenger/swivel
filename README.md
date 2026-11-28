@@ -84,14 +84,16 @@ npx swivel-books setup
 1. **Business Name**: Namespaces your intake spools (`intake_spool/<business>/`), output ledgers (`intake/<business>/invoices.json`), and statement headers so multi-business or multi-entity records never collide.
 2. **Books Inbox Email Address**: The dedicated email address you forward vendor bills and receipts to (a free Gmail account made for your books works best).
 3. **IMAP Host**: The mail server hostname (defaults to `imap.gmail.com`; Enter accepts).
-4. **Inbox App Password**: A 16-character App Password generated from your Google Account security settings (`myaccount.google.com/apppasswords`), not your personal Google account password.
+4. **Inbox Authentication**:
+   - **Sign in with Google (Recommended)**: One-click authorization in your browser with PKCE. Uses the minimal read-only Gmail scope (`https://www.googleapis.com/auth/gmail.readonly`) so Swivel can never modify, send, or delete emails. Tokens are kept strictly on your local machine.
+   - **App Password (Fallback)**: A 16-character App Password generated from your Google Account security settings (`myaccount.google.com/apppasswords`), not your personal Google account password.
 5. **Gemini API Key**: Used for vision extraction on receipts and the Owner Assistant AI bookkeeper chat. If already set via the `GEMINI_API_KEY` environment variable, setup detects it and skips prompting; otherwise you can enter a key from [Google AI Studio](https://aistudio.google.com/).
 6. **Approved Senders**: Whitelists your own email address and vendor domains — Swivel only opens mail from senders you approve; everything else is quarantined untouched.
 
 ### Verification Before Saving & Local Privacy
 
-- **Proves Every Connection**: Before saving a single byte to disk, Swivel verifies your IMAP connection against your live mailbox and reports how many messages it sees. If authentication fails, it provides plain-language troubleshooting steps (2-Step Verification, app password, IMAP settings) and exits without saving.
-- **Strictly Local**: Your configuration is saved locally to `~/.swivel/config.json` with owner-only file permissions (`0600`). Your app password and API key **never leave your machine** and are never transmitted to third parties or printed in logs/errors.
+- **Proves Every Connection**: Before saving a single byte to disk, Swivel verifies your connection against your live mailbox (via Google OAuth profile check or IMAP login) and reports how many messages it sees. If authentication fails, it provides plain-language troubleshooting steps and exits without saving.
+- **Strictly Local**: Your configuration is saved locally to `~/.swivel/config.json` with owner-only file permissions (`0600`). Your OAuth tokens, app password, and API key **never leave your machine** and are never transmitted to third parties or printed in logs/errors.
 - **Updating Settings**: Need to change your inbox, app password, or API key? Simply run `swivel setup` again to review your current settings (with secrets securely redacted) and update them.
 
 ---

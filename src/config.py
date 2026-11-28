@@ -61,5 +61,7 @@ def redacted(cfg: Dict[str, Any]) -> Dict[str, Any]:
         out["imap_password"] = "(not set)"
     if "gemini_api_key" not in out:
         out["gemini_api_key"] = "(not set)"
+    if "oauth_refresh_token" not in out:
+        out["oauth_refresh_token"] = "(not set)"
 
     return out
