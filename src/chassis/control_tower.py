@@ -1,3 +1,4 @@
+import os
 import json
 import threading
 import urllib.parse
@@ -64,7 +65,8 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 <body>
     <div class="header">
         <div class="title">
-            <span>SWIVEL // CONTROL TOWER</span>
+            <img src="/logo.gif" alt="Swivel" style="height: 44px; display: block;" />
+            <span>// CONTROL TOWER</span>
             <span id="run-status" class="badge badge-active">MONITORING</span>
         </div>
         <button id="btn-stop" class="stop-btn" onclick="tripStop()">🚨 EMERGENCY STOP</button>
@@ -177,6 +179,20 @@ class ControlTowerHandler(BaseHTTPRequestHandler):
             self.end_headers()
             status_data = self.server.control_tower.get_status()
             self.wfile.write(json.dumps(status_data).encode("utf-8"))
+        elif parsed.path in ("/logo.gif", "/swivel_logo_loop.gif"):
+            logo_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "swivel_logo_loop.gif")
+            if not os.path.exists(logo_path):
+                logo_path = os.path.join(os.getcwd(), "src", "swivel_logo_loop.gif")
+            if os.path.exists(logo_path):
+                self.send_response(200)
+                self.send_header("Content-Type", "image/gif")
+                self.send_header("Cache-Control", "no-cache")
+                self.end_headers()
+                with open(logo_path, "rb") as f:
+                    self.wfile.write(f.read())
+            else:
+                self.send_response(404)
+                self.end_headers()
         else:
             self.send_response(404)
             self.end_headers()
