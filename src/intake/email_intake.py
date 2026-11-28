@@ -10,6 +10,7 @@ import argparse
 from typing import Dict, Any, List, Optional
 from datetime import datetime, timezone
 
+from src.agent.extractor import ExtractedInvoice, LineItem
 from src.agent.trap_policy import TrapPolicy
 from src.chassis.trace import AuditTrace
 
@@ -48,6 +49,10 @@ class EmailIntake:
         self.trace = AuditTrace(run_id="email_intake", traces_dir=self.out_dir)
         # Directly target trace.jsonl as required by specification
         self.trace.trace_file = os.path.join(self.out_dir, "trace.jsonl")
+        if os.path.exists(self.trace.trace_file):
+            os.remove(self.trace.trace_file)
+        self.trace.last_hash = "0000000000000000000000000000000000000000000000000000000000000000"
+        self.trace.events = []
         
         self.extracted_invoices: List[Dict[str, Any]] = []
         self.quarantined_items: List[Dict[str, Any]] = []

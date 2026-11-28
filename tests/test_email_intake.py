@@ -147,5 +147,37 @@ class TestEmailIntake(unittest.TestCase):
         self.assertTrue(verif["valid"], f"Trace verification failed: {verif.get('error')}")
         self.assertEqual(verif["events_checked"], 8, "Expected 8 hash-chained trace events for 8 sample emails")
 
+    def test_decoupled_from_browser_playwright_stack(self):
+        """Proves email intake executes cleanly in an environment where Playwright is absent."""
+        import sys
+        # Save original modules
+        orig_pw = sys.modules.get("playwright")
+        orig_pw_sync = sys.modules.get("playwright.sync_api")
+        try:
+            # Simulate environment without Playwright installed
+            sys.modules["playwright"] = None
+            sys.modules["playwright.sync_api"] = None
+
+            isolated_out = os.path.join(self.test_dir, "no_pw_out")
+            isolated_intake = EmailIntake(
+                inbox_dir=self.inbox_dir,
+                out_dir=isolated_out,
+                ledger_path=self.ledger_path,
+            )
+            res = isolated_intake.process_all()
+            self.assertEqual(res["processed_count"], 8)
+            self.assertEqual(res["extracted_count"], 7)
+            self.assertEqual(res["quarantined_count"], 1)
+        finally:
+            # Restore modules
+            if orig_pw is not None:
+                sys.modules["playwright"] = orig_pw
+            else:
+                sys.modules.pop("playwright", None)
+            if orig_pw_sync is not None:
+                sys.modules["playwright.sync_api"] = orig_pw_sync
+            else:
+                sys.modules.pop("playwright.sync_api", None)
+
 if __name__ == "__main__":
     unittest.main()
