@@ -22,6 +22,26 @@ DEFAULT_ALLOWED_DOMAINS = [
     "pinecrestutilities.com",
 ]
 
+def resolve_allowed_domains(cli_flag: Optional[str] = None) -> List[str]:
+    """Resolves allowed domains allowlist with strict precedence:
+    CLI flag (--allowed-domains) > config allowed_domains (config.json) > DEFAULT_ALLOWED_DOMAINS.
+    """
+    if cli_flag:
+        return [d.strip().lower() for d in cli_flag.split(",") if d.strip()]
+    from src.config import load_config
+    cfg = load_config()
+    cfg_domains = cfg.get("allowed_domains")
+    if cfg_domains:
+        if isinstance(cfg_domains, list):
+            res = [str(d).strip().lower() for d in cfg_domains if str(d).strip()]
+            if res:
+                return res
+        elif isinstance(cfg_domains, str):
+            res = [d.strip().lower() for d in cfg_domains.split(",") if d.strip()]
+            if res:
+                return res
+    return list(DEFAULT_ALLOWED_DOMAINS)
+
 VENDOR_PREFIX_MAP = {
     "BR": "Brightline Paper",
     "TF": "Tidewater Freight",
@@ -403,11 +423,12 @@ def run_business_intake(
     fetch_res = active_fetcher.fetch(clean_business)
 
     # 2. Run existing extraction -> policy gate -> quarantine -> trace pipeline over the spool
+    active_domains = allowed_domains if allowed_domains is not None else resolve_allowed_domains()
     intake = EmailIntake(
         inbox_dir=spool_dir,
         out_dir=out_dir,
         ledger_path=ledger_path,
-        allowed_domains=allowed_domains,
+        allowed_domains=active_domains,
     )
     process_res = intake.process_all()
 
@@ -424,12 +445,14 @@ def main():
     parser.add_argument("--out", type=str, default="intake", help="Path to output directory")
     parser.add_argument("--spool-dir", type=str, default="intake_spool", help="Base directory for live IMAP message spooling")
     parser.add_argument("--ledger", type=str, default="fixtures/ledger.csv", help="Path to reference ledger CSV")
+    parser.add_argument("--allowed-domains", type=str, default=None, help="Comma-separated list of approved sender domains")
     args = parser.parse_args()
 
     is_explicit_inbox = any(arg == "--inbox" or arg.startswith("--inbox=") for arg in sys.argv)
     from src.config import load_config
     cfg = load_config()
     business_to_use = args.business or (cfg.get("business_name") if not is_explicit_inbox else None)
+    resolved_domains = resolve_allowed_domains(args.allowed_domains)
 
     if business_to_use:
         # Business-namespaced live intake: fetch -> existing pipeline
@@ -438,6 +461,7 @@ def main():
             spool_base=args.spool_dir,
             out_base=args.out,
             ledger_path=args.ledger,
+            allowed_domains=resolved_domains,
         )
         proc = res["process_result"]
         print("-" * 60)
@@ -462,6 +486,7 @@ def main():
             inbox_dir=args.inbox,
             out_dir=args.out,
             ledger_path=args.ledger,
+            allowed_domains=resolved_domains,
         )
         res = intake.process_all()
 

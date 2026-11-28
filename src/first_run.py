@@ -19,6 +19,29 @@ def sanitize_secret(text: str, *secrets: Optional[str]) -> str:
             result = result.replace(s, "[REDACTED]")
     return result
 
+def normalize_domains(entries: List[str]) -> List[str]:
+    """Normalizes domains/email addresses:
+    - strip whitespace
+    - lowercase
+    - if entry contains '@', keep only the part after the last '@'
+    - strip any trailing dot
+    - drop empties
+    - dedupe preserving order
+    """
+    seen = set()
+    result = []
+    for entry in entries:
+        if not entry:
+            continue
+        cleaned = entry.strip().lower()
+        if "@" in cleaned:
+            cleaned = cleaned.split("@")[-1].strip()
+        cleaned = cleaned.rstrip(".")
+        if cleaned and cleaned not in seen:
+            seen.add(cleaned)
+            result.append(cleaned)
+    return result
+
 def validate_imap(
     host: str,
     user: str,
@@ -131,6 +154,9 @@ def run_wizard():
         print(f"  - IMAP Host     : {red.get('imap_host', '(not set)')}")
         print(f"  - App Password  : {red.get('imap_password')}")
         print(f"  - Gemini API Key: {red.get('gemini_api_key')}")
+        existing_domains = existing.get("allowed_domains", [])
+        domains_disp = ", ".join(existing_domains) if existing_domains else "(not set)"
+        print(f"  - Approved Senders: {domains_disp}")
         print()
         again = prompt_input("Set up again? [y/N]: ", default="n").lower()
         if again not in ("y", "yes"):
@@ -202,6 +228,29 @@ def run_wizard():
             gemini_key = default_key
 
     print()
+
+    # Step 6: Approved Senders
+    print("6. Approved Senders")
+    print("   Swivel only opens mail from senders you approve; everything else is quarantined untouched.")
+    raw_senders = []
+
+    print("   Your email address (your forwards come from this address):")
+    owner_email = prompt_input("   Owner email: ")
+    if owner_email:
+        raw_senders.append(owner_email)
+
+    print("   Vendor domains or sender emails (one per line, blank line to finish):")
+    while True:
+        entry = prompt_input("   Vendor domain / email: ")
+        if not entry:
+            break
+        raw_senders.append(entry)
+
+    allowed_domains = normalize_domains(raw_senders)
+    if not allowed_domains and existing.get("allowed_domains"):
+        allowed_domains = existing.get("allowed_domains", [])
+
+    print()
     print("-" * 70)
     print("  VERIFYING CREDENTIALS BEFORE SAVING")
     print("-" * 70)
@@ -244,10 +293,12 @@ def run_wizard():
         "imap_user": inbox_email,
         "imap_password": app_password,
         "gemini_api_key": gemini_key,
+        "allowed_domains": allowed_domains,
     }
 
     saved_path = save_config(cfg)
     red_summary = redacted(cfg)
+    domains_summary = ", ".join(cfg.get("allowed_domains", [])) if cfg.get("allowed_domains") else "(not set)"
 
     print()
     print("=" * 70)
@@ -256,11 +307,12 @@ def run_wizard():
     print(f"Saved configuration to: {saved_path}")
     print()
     print("Configured settings:")
-    print(f"  - Business Name : {red_summary['business_name']}")
-    print(f"  - Books Inbox   : {red_summary['inbox_email']}")
-    print(f"  - IMAP Host     : {red_summary['imap_host']}")
-    print(f"  - App Password  : {red_summary['imap_password']}")
-    print(f"  - Gemini API Key: {red_summary['gemini_api_key']}")
+    print(f"  - Business Name   : {red_summary['business_name']}")
+    print(f"  - Books Inbox     : {red_summary['inbox_email']}")
+    print(f"  - IMAP Host       : {red_summary['imap_host']}")
+    print(f"  - App Password    : {red_summary['imap_password']}")
+    print(f"  - Gemini API Key  : {red_summary['gemini_api_key']}")
+    print(f"  - Approved Senders: {domains_summary}")
     print()
     print("Next steps:")
     print("  1. Ingest bills from your inbox:")

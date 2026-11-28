@@ -8,9 +8,9 @@ import imaplib
 from unittest.mock import patch, MagicMock
 
 from src.config import config_dir, config_path, load_config, save_config, redacted
-from src.first_run import validate_imap, sanitize_secret
+from src.first_run import validate_imap, sanitize_secret, normalize_domains
 from src.intake.imap_fetch import IMAPFetcher
-from src.intake.email_intake import run_business_intake
+from src.intake.email_intake import run_business_intake, resolve_allowed_domains, DEFAULT_ALLOWED_DOMAINS
 
 class TestFirstRunSetup(unittest.TestCase):
     """Test suite covering Swivel config persistence, secret redaction, precedence, and IMAP validation."""
@@ -182,6 +182,45 @@ class TestFirstRunSetup(unittest.TestCase):
             res = run_business_intake(business=None, fetcher=mock_fetcher)
             self.assertEqual(res["business"], "Blue_Mountain_Roasters")
             mock_fetcher.fetch.assert_called_once_with("Blue_Mountain_Roasters")
+
+    def test_allowed_domains_normalization(self):
+        """Proves normalize_domains handles email addresses, casing, trailing dots, empties, and dedupes."""
+        raw_inputs = [
+            "  Owner@MyCompany.COM  ",
+            "vendor1.com.",
+            "billing@vendor2.com",
+            "   ",
+            "",
+            "VENDOR1.COM",
+            "support@sub.vendor3.co.uk.",
+            "billing@Vendor2.com",
+        ]
+        normalized = normalize_domains(raw_inputs)
+        expected = [
+            "mycompany.com",
+            "vendor1.com",
+            "vendor2.com",
+            "sub.vendor3.co.uk",
+        ]
+        self.assertEqual(normalized, expected)
+
+    def test_allowed_domains_precedence(self):
+        """Proves allowlist precedence: CLI flag > config allowed_domains > DEFAULT_ALLOWED_DOMAINS."""
+        # 1. Neither flag nor config: returns default
+        self.assertEqual(load_config(), {})
+        domains_default = resolve_allowed_domains(cli_flag=None)
+        self.assertEqual(domains_default, DEFAULT_ALLOWED_DOMAINS)
+
+        # 2. Config present, no flag: config beats default
+        save_config({
+            "allowed_domains": ["customvendor.com", "partnercorp.org"],
+        })
+        domains_from_cfg = resolve_allowed_domains(cli_flag=None)
+        self.assertEqual(domains_from_cfg, ["customvendor.com", "partnercorp.org"])
+
+        # 3. Flag present alongside config: flag beats config
+        domains_from_flag = resolve_allowed_domains(cli_flag="cli-vendor.com, cli-partner.io")
+        self.assertEqual(domains_from_flag, ["cli-vendor.com", "cli-partner.io"])
 
 if __name__ == "__main__":
     unittest.main()

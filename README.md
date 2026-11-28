@@ -86,6 +86,7 @@ npx swivel-books setup
 3. **IMAP Host**: The mail server hostname (defaults to `imap.gmail.com`; Enter accepts).
 4. **Inbox App Password**: A 16-character App Password generated from your Google Account security settings (`myaccount.google.com/apppasswords`), not your personal Google account password.
 5. **Gemini API Key**: Used for vision extraction on receipts and the Owner Assistant AI bookkeeper chat. If already set via the `GEMINI_API_KEY` environment variable, setup detects it and skips prompting; otherwise you can enter a key from [Google AI Studio](https://aistudio.google.com/).
+6. **Approved Senders**: Whitelists your own email address and vendor domains — Swivel only opens mail from senders you approve; everything else is quarantined untouched.
 
 ### Verification Before Saving & Local Privacy
 

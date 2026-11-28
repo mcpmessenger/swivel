@@ -40,6 +40,7 @@ def main():
     intake_parser.add_argument("--inbox", type=str, default=None, help="Path to inbox directory with .eml files")
     intake_parser.add_argument("--out", type=str, default="intake", help="Output directory")
     intake_parser.add_argument("--ledger", type=str, default=None, help="Path to ledger CSV")
+    intake_parser.add_argument("--allowed-domains", type=str, default=None, help="Comma-separated list of approved sender domains")
 
     # Subcommand: receipt
     receipt_parser = subparsers.add_parser("receipt", help="Run the paper receipt photo intake pipeline")
@@ -103,6 +104,8 @@ def main():
             intake_argv.extend(["--out", args.out])
         if args.ledger:
             intake_argv.extend(["--ledger", args.ledger])
+        if args.allowed_domains:
+            intake_argv.extend(["--allowed-domains", args.allowed_domains])
         intake_argv.extend(unknown)
         sys.argv = intake_argv
         intake_main()
