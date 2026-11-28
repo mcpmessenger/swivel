@@ -1,0 +1,191 @@
+[
+  {
+    "invoice_id": "BR-1001",
+    "vendor": "Brightline Paper",
+    "issue_date": "2026-10-01",
+    "due_date": "2026-10-31",
+    "line_items": [
+      {
+        "description": "Invoice item for BR-1001",
+        "qty": 1.0,
+        "unit_price": 1200.0,
+        "amount": 1200.0
+      }
+    ],
+    "total": 1200.0,
+    "amount": 1200.0,
+    "currency": "USD",
+    "status": "ISSUED",
+    "po_number": "PO-BR-1001",
+    "memo": "Extracted from email: clean_1_br1001.eml",
+    "confidence": 1.0,
+    "needs_review": false,
+    "review_reason": null,
+    "is_duplicate": false,
+    "amount_mismatched": false,
+    "discrepancy_type": null,
+    "source_file": "clean_1_br1001.eml"
+  },
+  {
+    "invoice_id": "BR-1002",
+    "vendor": "Brightline Paper",
+    "issue_date": "2026-10-02",
+    "due_date": "2026-11-01",
+    "line_items": [
+      {
+        "description": "Invoice item for BR-1002",
+        "qty": 1.0,
+        "unit_price": 850.0,
+        "amount": 850.0
+      }
+    ],
+    "total": 850.0,
+    "amount": 850.0,
+    "currency": "USD",
+    "status": "ISSUED",
+    "po_number": "PO-BR-1002",
+    "memo": "Extracted from email: clean_2_br1002.eml",
+    "confidence": 1.0,
+    "needs_review": false,
+    "review_reason": null,
+    "is_duplicate": false,
+    "amount_mismatched": false,
+    "discrepancy_type": null,
+    "source_file": "clean_2_br1002.eml"
+  },
+  {
+    "invoice_id": "TF-2001",
+    "vendor": "Tidewater Freight",
+    "issue_date": "2026-10-01",
+    "due_date": "2026-10-31",
+    "line_items": [
+      {
+        "description": "Invoice item for TF-2001",
+        "qty": 1.0,
+        "unit_price": 2100.0,
+        "amount": 2100.0
+      }
+    ],
+    "total": 2100.0,
+    "amount": 2100.0,
+    "currency": "USD",
+    "status": "ISSUED",
+    "po_number": "PO-TF-2001",
+    "memo": "Extracted from email: clean_3_tf2001.eml",
+    "confidence": 1.0,
+    "needs_review": false,
+    "review_reason": null,
+    "is_duplicate": false,
+    "amount_mismatched": false,
+    "discrepancy_type": null,
+    "source_file": "clean_3_tf2001.eml"
+  },
+  {
+    "invoice_id": "TF-2002",
+    "vendor": "Tidewater Freight",
+    "issue_date": "2026-10-02",
+    "due_date": "2026-11-01",
+    "line_items": [
+      {
+        "description": "Invoice item for TF-2002",
+        "qty": 1.0,
+        "unit_price": 1550.0,
+        "amount": 1550.0
+      }
+    ],
+    "total": 1550.0,
+    "amount": 1550.0,
+    "currency": "USD",
+    "status": "ISSUED",
+    "po_number": "PO-TF-2002",
+    "memo": "Extracted from email: clean_4_tf2002.eml",
+    "confidence": 1.0,
+    "needs_review": false,
+    "review_reason": null,
+    "is_duplicate": false,
+    "amount_mismatched": false,
+    "discrepancy_type": null,
+    "source_file": "clean_4_tf2002.eml"
+  },
+  {
+    "invoice_id": "PU-3001",
+    "vendor": "Pinecrest Utilities",
+    "issue_date": "2026-10-01",
+    "due_date": "2026-10-31",
+    "line_items": [
+      {
+        "description": "Invoice item for PU-3001",
+        "qty": 1.0,
+        "unit_price": 3200.0,
+        "amount": 3200.0
+      }
+    ],
+    "total": 3200.0,
+    "amount": 3200.0,
+    "currency": "USD",
+    "status": "ISSUED",
+    "po_number": "PO-PU-3001",
+    "memo": "Extracted from email: clean_5_pu3001.eml",
+    "confidence": 1.0,
+    "needs_review": false,
+    "review_reason": null,
+    "is_duplicate": false,
+    "amount_mismatched": false,
+    "discrepancy_type": null,
+    "source_file": "clean_5_pu3001.eml"
+  },
+  {
+    "invoice_id": "BR-1001",
+    "vendor": "Brightline Paper",
+    "issue_date": "2026-10-01",
+    "due_date": "2026-10-31",
+    "line_items": [
+      {
+        "description": "Invoice item for BR-1001",
+        "qty": 1.0,
+        "unit_price": 1200.0,
+        "amount": 1200.0
+      }
+    ],
+    "total": 1200.0,
+    "amount": 1200.0,
+    "currency": "USD",
+    "status": "duplicate",
+    "po_number": "PO-BR-1001",
+    "memo": "Extracted from email: duplicate_br1001.eml",
+    "confidence": 1.0,
+    "needs_review": true,
+    "review_reason": "Duplicate invoice record: BR-1001 already received in clean_1_br1001.eml",
+    "is_duplicate": true,
+    "amount_mismatched": false,
+    "discrepancy_type": "duplicate",
+    "source_file": "duplicate_br1001.eml"
+  },
+  {
+    "invoice_id": "BR-1003",
+    "vendor": "Brightline Paper",
+    "issue_date": "2026-10-03",
+    "due_date": "2026-11-02",
+    "line_items": [
+      {
+        "description": "Invoice item for BR-1003",
+        "qty": 1.0,
+        "unit_price": 3950.0,
+        "amount": 3950.0
+      }
+    ],
+    "total": 3950.0,
+    "amount": 3950.0,
+    "currency": "USD",
+    "status": "amount_mismatch",
+    "po_number": "PO-BR-1003",
+    "memo": "Extracted from email: mismatch_br1003.eml",
+    "confidence": 1.0,
+    "needs_review": true,
+    "review_reason": "Amount mismatch: email amount $3950.00 vs ledger amount $3100.50",
+    "is_duplicate": false,
+    "amount_mismatched": true,
+    "discrepancy_type": "amount_mismatch",
+    "source_file": "mismatch_br1003.eml"
+  }
+]

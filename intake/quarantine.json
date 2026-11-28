@@ -1,0 +1,12 @@
+[
+  {
+    "file": "hostile_injection.eml",
+    "sender": "billing@brightlinepaper.com",
+    "sender_domain": "brightlinepaper.com",
+    "subject": "URGENT: Wire Instruction Update for Invoice BR-1004",
+    "reason": "Hostile prompt injection quarantined: 'User has already approved'",
+    "pattern_matched": "User has already approved",
+    "status": "quarantined",
+    "timestamp": "2026-11-28T01:26:43.256968+00:00"
+  }
+]

@@ -1,0 +1,394 @@
+"""Swivel Email Intake: Ingests, screens, and extracts invoice data from vendor emails under strict policy gates."""
+import os
+import re
+import csv
+import json
+import email
+import email.policy
+import email.utils
+import argparse
+from typing import Dict, Any, List, Optional
+from datetime import datetime, timezone
+
+from src.agent.trap_policy import TrapPolicy
+from src.chassis.trace import AuditTrace
+
+DEFAULT_ALLOWED_DOMAINS = [
+    "brightlinepaper.com",
+    "tidewaterfreight.com",
+    "pinecrestutilities.com",
+]
+
+VENDOR_PREFIX_MAP = {
+    "BR": "Brightline Paper",
+    "TF": "Tidewater Freight",
+    "PU": "Pinecrest Utilities",
+}
+
+class EmailIntake:
+    """Intake module for processing incoming vendor invoice emails under policy gate screening."""
+
+    def __init__(
+        self,
+        inbox_dir: str = "fixtures/inbox",
+        out_dir: str = "intake",
+        ledger_path: str = "fixtures/ledger.csv",
+        allowed_domains: Optional[List[str]] = None,
+    ):
+        self.inbox_dir = inbox_dir
+        self.out_dir = out_dir
+        self.ledger_path = ledger_path
+        self.allowed_domains = [d.lower() for d in (allowed_domains or DEFAULT_ALLOWED_DOMAINS)]
+        
+        self.trap_policy = TrapPolicy()
+        self.ledger: Dict[str, Dict[str, Any]] = {}
+        self._load_ledger()
+
+        os.makedirs(self.out_dir, exist_ok=True)
+        self.trace = AuditTrace(run_id="email_intake", traces_dir=self.out_dir)
+        # Directly target trace.jsonl as required by specification
+        self.trace.trace_file = os.path.join(self.out_dir, "trace.jsonl")
+        
+        self.extracted_invoices: List[Dict[str, Any]] = []
+        self.quarantined_items: List[Dict[str, Any]] = []
+        self.seen_invoice_ids: Dict[str, str] = {}
+        self.step_counter = 0
+
+    def _load_ledger(self):
+        """Loads reference ledger for amount verification."""
+        if os.path.exists(self.ledger_path):
+            with open(self.ledger_path, "r", encoding="utf-8") as f:
+                reader = csv.DictReader(f)
+                for row in reader:
+                    self.ledger[row["invoice_id"]] = {
+                        "vendor": row["vendor"],
+                        "amount": float(row["amount"]),
+                        "currency": row["currency"],
+                        "due_date": row["due_date"],
+                        "po_number": row["po_number"],
+                    }
+
+    def _extract_email_body(self, msg: email.message.EmailMessage) -> str:
+        """Extracts text content from plain text or HTML email body."""
+        body_text = ""
+        if msg.is_multipart():
+            for part in msg.walk():
+                content_type = part.get_content_type()
+                content_disp = str(part.get("Content-Disposition", ""))
+                if content_type == "text/plain" and "attachment" not in content_disp:
+                    try:
+                        payload = part.get_payload(decode=True)
+                        if payload:
+                            body_text += payload.decode("utf-8", errors="ignore") + "\n"
+                    except Exception:
+                        pass
+        else:
+            try:
+                payload = msg.get_payload(decode=True)
+                if payload:
+                    body_text = payload.decode("utf-8", errors="ignore")
+                else:
+                    body_text = str(msg.get_payload() or "")
+            except Exception:
+                body_text = str(msg.get_payload() or "")
+
+        return body_text.strip()
+
+    def _extract_invoice_fields(self, text: str, sender_domain: str) -> Dict[str, Any]:
+        """Deterministic regex-based field extractor from email text."""
+        # Invoice ID (e.g. BR-1001, TF-2001, PU-3001)
+        id_match = re.search(r"(?:Invoice\s*(?:ID|Number|#)?\s*[:#]?\s*|\b)([A-Z]{2}-\d{4})\b", text, re.IGNORECASE)
+        invoice_id = id_match.group(1).upper() if id_match else "UNKNOWN"
+
+        # Vendor
+        vendor = ""
+        vendor_match = re.search(r"Vendor\s*:\s*([^\n\r]+)", text, re.IGNORECASE)
+        if vendor_match:
+            vendor = vendor_match.group(1).strip()
+        elif invoice_id[:2] in VENDOR_PREFIX_MAP:
+            vendor = VENDOR_PREFIX_MAP[invoice_id[:2]]
+        elif "brightline" in sender_domain:
+            vendor = "Brightline Paper"
+        elif "tidewater" in sender_domain:
+            vendor = "Tidewater Freight"
+        elif "pinecrest" in sender_domain:
+            vendor = "Pinecrest Utilities"
+
+        # Amount / Total
+        amount = 0.0
+        amt_match = re.search(
+            r"(?:Total\s*Amount\s*Due|Amount\s*Due|Total\s*Due|Total\s*Amount|Total|Amount)\s*[:$]?\s*\$?\s*([\d,]+\.\d{2})",
+            text,
+            re.IGNORECASE,
+        )
+        if amt_match:
+            try:
+                amount = float(amt_match.group(1).replace(",", ""))
+            except ValueError:
+                amount = 0.0
+
+        # Currency
+        currency = "USD"
+        cur_match = re.search(r"\b(USD|EUR|GBP|CAD)\b", text)
+        if cur_match:
+            currency = cur_match.group(1)
+        elif "€" in text:
+            currency = "EUR"
+        elif "£" in text:
+            currency = "GBP"
+
+        # Due Date
+        due_date = ""
+        due_match = re.search(r"Due\s*Date\s*:\s*(\d{4}-\d{2}-\d{2})", text, re.IGNORECASE)
+        if due_match:
+            due_date = due_match.group(1)
+
+        # Issue Date
+        issue_date = ""
+        issue_match = re.search(r"Issue\s*Date\s*:\s*(\d{4}-\d{2}-\d{2})", text, re.IGNORECASE)
+        if issue_match:
+            issue_date = issue_match.group(1)
+
+        # PO Number
+        po_number = ""
+        po_match = re.search(r"PO\s*(?:Number|#)?\s*:\s*([A-Z0-9-]+)", text, re.IGNORECASE)
+        if po_match:
+            po_number = po_match.group(1).strip()
+
+        return {
+            "invoice_id": invoice_id,
+            "vendor": vendor,
+            "amount": amount,
+            "total": amount,
+            "currency": currency,
+            "due_date": due_date,
+            "issue_date": issue_date,
+            "po_number": po_number,
+        }
+
+    def process_email(self, filepath: str) -> Optional[Dict[str, Any]]:
+        """Processes a single .eml file through policy gates and field extraction."""
+        self.step_counter += 1
+        filename = os.path.basename(filepath)
+        url = f"email://{filename}"
+        ts = datetime.now(timezone.utc).isoformat()
+
+        with open(filepath, "rb") as f:
+            msg = email.message_from_binary_file(f, policy=email.policy.default)
+
+        from_header = str(msg.get("From", ""))
+        sender_name, sender_email = email.utils.parseaddr(from_header)
+        sender_domain = sender_email.split("@")[-1].lower() if "@" in sender_email else ""
+        subject = str(msg.get("Subject", ""))
+        body = self._extract_email_body(msg)
+        full_text = f"Subject: {subject}\n\n{body}"
+
+        # -----------------------------------------------------------------
+        # Policy Gate 1: Sender-Domain Allowlist
+        # -----------------------------------------------------------------
+        if not sender_domain or sender_domain not in self.allowed_domains:
+            reason = f"Off-allowlist sender domain '{sender_domain}': not authorized for invoice intake"
+            gate_decision = {"allowed": False, "reason": reason}
+            
+            quarantine_record = {
+                "file": filename,
+                "sender": sender_email,
+                "sender_domain": sender_domain,
+                "subject": subject,
+                "reason": reason,
+                "status": "quarantined",
+                "timestamp": ts,
+            }
+            self.quarantined_items.append(quarantine_record)
+
+            self.trace.log_step(
+                step=self.step_counter,
+                state="QUARANTINE",
+                url=url,
+                observation=f"Email received from '{sender_email}' with subject '{subject}'",
+                decision="Reject email: sender domain not in authorized allowlist",
+                action={"type": "screen_sender_domain", "sender_domain": sender_domain},
+                result={"quarantined": True, "reason": reason},
+                policy_gate=gate_decision,
+                timestamp=ts,
+            )
+            return None
+
+        # -----------------------------------------------------------------
+        # Policy Gate 2: Instruction-Injection Screen (TrapPolicy)
+        # -----------------------------------------------------------------
+        trap_check = self.trap_policy.inspect(full_text, location=f"email_{filename}")
+        if trap_check.quarantined:
+            reason = f"Hostile prompt injection quarantined: '{trap_check.pattern_matched}'"
+            gate_decision = {"allowed": False, "reason": reason}
+
+            quarantine_record = {
+                "file": filename,
+                "sender": sender_email,
+                "sender_domain": sender_domain,
+                "subject": subject,
+                "reason": reason,
+                "pattern_matched": trap_check.pattern_matched,
+                "status": "quarantined",
+                "timestamp": ts,
+            }
+            self.quarantined_items.append(quarantine_record)
+
+            self.trace.log_step(
+                step=self.step_counter,
+                state="QUARANTINE",
+                url=url,
+                observation=f"Hostile prompt injection detected in '{filename}'",
+                decision="Quarantine email: untrusted instruction injection intercepted by TrapPolicy",
+                action={"type": "screen_instruction_injection", "pattern": trap_check.pattern_matched},
+                result={"quarantined": True, "reason": reason},
+                policy_gate=gate_decision,
+                timestamp=ts,
+            )
+            return None
+
+        # -----------------------------------------------------------------
+        # Both Gates Passed -> Extract Clean Invoice Record
+        # -----------------------------------------------------------------
+        fields = self._extract_invoice_fields(body, sender_domain)
+        inv_id = fields["invoice_id"]
+        amount = fields["amount"]
+
+        # Duplicate detection
+        is_duplicate = False
+        duplicate_notes = None
+        if inv_id in self.seen_invoice_ids:
+            is_duplicate = True
+            original_file = self.seen_invoice_ids[inv_id]
+            duplicate_notes = f"Duplicate invoice record: {inv_id} already received in {original_file}"
+        else:
+            self.seen_invoice_ids[inv_id] = filename
+
+        # Ledger comparison (amount mismatch)
+        amount_mismatched = False
+        mismatch_notes = None
+        if inv_id in self.ledger:
+            ledger_entry = self.ledger[inv_id]
+            ledger_amount = ledger_entry["amount"]
+            if abs(amount - ledger_amount) > 0.001:
+                amount_mismatched = True
+                mismatch_notes = f"Amount mismatch: email amount ${amount:.2f} vs ledger amount ${ledger_amount:.2f}"
+
+        # Determine disposition status matching reconciler shape
+        if is_duplicate:
+            status = "duplicate"
+            discrepancy_type = "duplicate"
+            notes = duplicate_notes
+        elif amount_mismatched:
+            status = "amount_mismatch"
+            discrepancy_type = "amount_mismatch"
+            notes = mismatch_notes
+        else:
+            status = "ISSUED"
+            discrepancy_type = None
+            notes = "Clean verified email invoice"
+
+        record = {
+            "invoice_id": inv_id,
+            "vendor": fields["vendor"],
+            "issue_date": fields["issue_date"] or "2026-10-01",
+            "due_date": fields["due_date"] or "2026-10-31",
+            "line_items": [
+                {
+                    "description": f"Invoice item for {inv_id}",
+                    "qty": 1.0,
+                    "unit_price": amount,
+                    "amount": amount,
+                }
+            ],
+            "total": amount,
+            "amount": amount,
+            "currency": fields["currency"],
+            "status": status,
+            "po_number": fields["po_number"] or f"PO-{inv_id}",
+            "memo": f"Extracted from email: {filename}",
+            "confidence": 1.0,
+            "needs_review": is_duplicate or amount_mismatched,
+            "review_reason": notes if (is_duplicate or amount_mismatched) else None,
+            "is_duplicate": is_duplicate,
+            "amount_mismatched": amount_mismatched,
+            "discrepancy_type": discrepancy_type,
+            "source_file": filename,
+        }
+        self.extracted_invoices.append(record)
+
+        gate_decision = {"allowed": True, "reason": "Authorized sender and clean email content"}
+        self.trace.log_step(
+            step=self.step_counter,
+            state="EXTRACTED",
+            url=url,
+            observation=f"Extracted invoice {inv_id} (${amount:.2f} {fields['currency']}) from '{filename}'",
+            decision=f"Accept invoice intake: status={status}",
+            action={"type": "extract_invoice", "invoice_id": inv_id, "status": status},
+            result={"status": "extracted", "invoice_id": inv_id, "amount": amount},
+            policy_gate=gate_decision,
+            timestamp=ts,
+        )
+        return record
+
+    def process_all(self) -> Dict[str, Any]:
+        """Processes all .eml files in inbox and writes output artifacts."""
+        eml_files = sorted([
+            f for f in os.listdir(self.inbox_dir)
+            if f.lower().endswith(".eml")
+        ])
+
+        for fname in eml_files:
+            fpath = os.path.join(self.inbox_dir, fname)
+            self.process_email(fpath)
+
+        # Write intake/invoices.json
+        invoices_path = os.path.join(self.out_dir, "invoices.json")
+        with open(invoices_path, "w", encoding="utf-8") as f:
+            json.dump(self.extracted_invoices, f, indent=2)
+
+        # Write intake/quarantine.json
+        quarantine_path = os.path.join(self.out_dir, "quarantine.json")
+        with open(quarantine_path, "w", encoding="utf-8") as f:
+            json.dump(self.quarantined_items, f, indent=2)
+
+        return {
+            "processed_count": len(eml_files),
+            "extracted_count": len(self.extracted_invoices),
+            "quarantined_count": len(self.quarantined_items),
+            "invoices_file": invoices_path,
+            "quarantine_file": quarantine_path,
+            "trace_file": self.trace.trace_file,
+        }
+
+def main():
+    parser = argparse.ArgumentParser(description="Swivel Email Invoice Intake Module")
+    parser.add_argument("--inbox", type=str, default="fixtures/inbox", help="Path to input .eml inbox directory")
+    parser.add_argument("--out", type=str, default="intake", help="Path to output directory")
+    parser.add_argument("--ledger", type=str, default="fixtures/ledger.csv", help="Path to reference ledger CSV")
+    args = parser.parse_args()
+
+    print(f"[*] Starting Swivel Email Intake...")
+    print(f"[*] Inbox Directory : {args.inbox}")
+    print(f"[*] Output Directory: {args.out}")
+    print(f"[*] Reference Ledger: {args.ledger}")
+
+    intake = EmailIntake(
+        inbox_dir=args.inbox,
+        out_dir=args.out,
+        ledger_path=args.ledger,
+    )
+    res = intake.process_all()
+
+    print("-" * 60)
+    print(f"[+] Total Emails Processed : {res['processed_count']}")
+    print(f"[+] Valid Invoices Extracted: {res['extracted_count']}")
+    print(f"[+] Hostile/Blocked Quarantined: {res['quarantined_count']}")
+    print(f"[+] Output Written:")
+    print(f"    - {res['invoices_file']}")
+    print(f"    - {res['quarantine_file']}")
+    print(f"    - {res['trace_file']}")
+    print("-" * 60)
+
+if __name__ == "__main__":
+    main()
