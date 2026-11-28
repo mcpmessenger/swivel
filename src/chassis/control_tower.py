@@ -37,16 +37,17 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         .stop-btn {
             background: var(--danger);
             color: white;
-            border: 2px solid #b91c1c;
-            padding: 12px 28px;
-            font-size: 16px;
-            font-weight: 800;
-            border-radius: 8px;
+            border: 1px solid #b91c1c;
+            padding: 4px 10px;
+            font-size: 12px;
+            font-weight: bold;
+            border-radius: 9999px;
+            text-transform: uppercase;
             cursor: pointer;
-            box-shadow: 0 4px 14px rgba(239, 68, 68, 0.4);
+            box-shadow: 0 2px 6px rgba(239, 68, 68, 0.3);
             transition: all 0.15s ease-in-out;
         }
-        .stop-btn:hover { background: var(--danger-hover); transform: translateY(-1px); }
+        .stop-btn:hover { background: var(--danger-hover); }
         .stop-btn:active { transform: translateY(1px); }
         .stop-btn:disabled { opacity: 0.5; cursor: not-allowed; }
         .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin-bottom: 24px; }
@@ -65,11 +66,11 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 <body>
     <div class="header">
         <div class="title">
-            <img src="/logo.gif" alt="Swivel" style="height: 44px; display: block;" />
+            <img src="/logo.gif" alt="Swivel" style="height: 64px; width: 64px; display: block;" />
             <span>// CONTROL TOWER</span>
             <span id="run-status" class="badge badge-active">MONITORING</span>
         </div>
-        <button id="btn-stop" class="stop-btn" onclick="tripStop()">🚨 EMERGENCY STOP</button>
+        <button id="btn-stop" class="stop-btn" onclick="tripStop()">STOP</button>
     </div>
 
     <div class="grid">
@@ -179,8 +180,12 @@ class ControlTowerHandler(BaseHTTPRequestHandler):
             self.end_headers()
             status_data = self.server.control_tower.get_status()
             self.wfile.write(json.dumps(status_data).encode("utf-8"))
-        elif parsed.path in ("/logo.gif", "/swivel_logo_loop.gif"):
-            logo_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "swivel_logo_loop.gif")
+        elif parsed.path in ("/logo.gif", "/swivel_logo_loop.gif", "/emblem.gif", "/swivel_emblem_loop.gif"):
+            logo_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "swivel_emblem_loop.gif")
+            if not os.path.exists(logo_path):
+                logo_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "swivel_logo_loop.gif")
+            if not os.path.exists(logo_path):
+                logo_path = os.path.join(os.getcwd(), "src", "swivel_emblem_loop.gif")
             if not os.path.exists(logo_path):
                 logo_path = os.path.join(os.getcwd(), "src", "swivel_logo_loop.gif")
             if os.path.exists(logo_path):
