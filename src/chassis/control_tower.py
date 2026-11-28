@@ -15,11 +15,11 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     <title>Swivel Control Tower</title>
     <style>
         :root {
-            --bg: #0f172a;
-            --card: #1e293b;
-            --text: #f8fafc;
-            --text-dim: #94a3b8;
-            --border: #334155;
+            --bg: #0A0A0B;
+            --card: #131316;
+            --text: #F4F4F5;
+            --text-dim: #A1A1AA;
+            --border: #26262B;
             --danger: #ef4444;
             --danger-hover: #dc2626;
             --success: #10b981;
@@ -135,7 +135,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
                                     GATE: ${e.policy_gate.allowed ? 'PASS' : 'BLOCKED'} (${e.policy_gate.reason})
                                 </span>
                             </div>
-                            <div style="margin-top: 4px; color: #cbd5e1;"><strong>Action:</strong> ${JSON.stringify(e.action)}</div>
+                            <div style="margin-top: 4px; color: var(--text);"><strong>Action:</strong> ${JSON.stringify(e.action)}</div>
                             <div style="color: var(--text-dim); font-size: 11px;">SHA256: ${e.hash}</div>
                         </div>
                     `).join('');
