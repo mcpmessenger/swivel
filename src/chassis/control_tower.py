@@ -181,13 +181,14 @@ class ControlTowerHandler(BaseHTTPRequestHandler):
             status_data = self.server.control_tower.get_status()
             self.wfile.write(json.dumps(status_data).encode("utf-8"))
         elif parsed.path in ("/logo.gif", "/swivel_logo_loop.gif", "/emblem.gif", "/swivel_emblem_loop.gif"):
-            logo_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "swivel_emblem_loop.gif")
+            from src.paths import resolve_data_path
+            logo_path = resolve_data_path("swivel_emblem_loop.gif")
             if not os.path.exists(logo_path):
-                logo_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "swivel_logo_loop.gif")
+                logo_path = resolve_data_path("swivel_logo_loop.gif")
             if not os.path.exists(logo_path):
-                logo_path = os.path.join(os.getcwd(), "src", "swivel_emblem_loop.gif")
+                logo_path = resolve_data_path("src/swivel_emblem_loop.gif")
             if not os.path.exists(logo_path):
-                logo_path = os.path.join(os.getcwd(), "src", "swivel_logo_loop.gif")
+                logo_path = resolve_data_path("src/swivel_logo_loop.gif")
             if os.path.exists(logo_path):
                 self.send_response(200)
                 self.send_header("Content-Type", "image/gif")

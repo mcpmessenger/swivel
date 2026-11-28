@@ -6,6 +6,8 @@ import json
 import glob
 from typing import Dict, Any, List, Optional
 
+from src.paths import data_root, work_root, resolve_data_path
+
 class Books:
     """Deterministic data layer for Swivel accounting records and audit findings."""
 
@@ -16,9 +18,9 @@ class Books:
         report_path: str = "report.md",
         intake_dir: str = "intake",
     ):
-        self.ledger_path = ledger_path
-        self.reconciliation_path = reconciliation_path
-        self.report_path = report_path
+        self.ledger_path = resolve_data_path(ledger_path)
+        self.reconciliation_path = resolve_data_path(reconciliation_path)
+        self.report_path = resolve_data_path(report_path)
         self.intake_dir = intake_dir
 
         self.ledger: Dict[str, Dict[str, Any]] = {}

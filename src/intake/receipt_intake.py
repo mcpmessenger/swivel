@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 from typing import Dict, Any, List, Optional, Callable
 
 from src.chassis.trace import AuditTrace
+from src.paths import resolve_data_path
 from .email_intake import screen_for_injection
 
 def extract_receipt_vision(
@@ -208,7 +209,7 @@ class ReceiptIntake:
     ):
         self.target_path = target_path
         self.out_dir = out_dir
-        self.ledger_path = ledger_path
+        self.ledger_path = resolve_data_path(ledger_path)
         self.vision_extractor = vision_extractor or extract_receipt_vision
         self.trap_policy = trap_policy
 

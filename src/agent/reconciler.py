@@ -6,10 +6,11 @@ from .extractor import ExtractedInvoice
 from .verifier import InvoiceVerifier
 from .trap_policy import TrapPolicy
 from .planner import ModelPlanner, ModelProposal
+from src.paths import resolve_data_path
 
 class Reconciler:
     def __init__(self, ledger_path: str = "fixtures/ledger.csv"):
-        self.ledger_path = ledger_path
+        self.ledger_path = resolve_data_path(ledger_path)
         self.verifier = InvoiceVerifier()
         self.trap_policy = TrapPolicy()
         self.ledger_entries: List[Dict[str, Any]] = []

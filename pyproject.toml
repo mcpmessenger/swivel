@@ -1,0 +1,40 @@
+[build-system]
+requires = ["setuptools>=61.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "swivel-books"
+version = "0.1.0"
+description = "Autonomous Month-End Browser Reconciliation & Owner Books Assistant"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+authors = [{ name = "Hackathon Raptors" }]
+dependencies = [
+    "playwright>=1.40.0"
+]
+
+[project.scripts]
+swivel = "src.cli:main"
+swivel-assistant = "src.assistant.server:main"
+
+[tool.setuptools]
+packages = [
+    "src",
+    "src.agent",
+    "src.assistant",
+    "src.chassis",
+    "src.intake",
+    "src.portals",
+    "src.scorer",
+]
+
+[tool.setuptools.package-data]
+src = [
+    "*.gif",
+    "fixtures/**",
+    "fixtures/*",
+    "reconciliation.csv",
+    "report.md",
+    ".env.example",
+]

@@ -1,0 +1,6 @@
+
+recursive-include fixtures *
+include reconciliation.csv
+include report.md
+include .env.example
+include src/swivel_emblem_loop.gif
