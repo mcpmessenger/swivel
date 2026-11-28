@@ -12,6 +12,43 @@ Swivel automates the grueling month-end "swivel-chair" audit: driving a real Chr
 
 ---
 
+## Install
+
+> **Note**: `git clone` remains the primary developer and hackathon judge path (see [15-Minute Judge Quickstart](#15-minute-judge-quickstart) below).
+
+To install Swivel as a standalone Python package from PyPI:
+
+```bash
+pip install swivel-books
+```
+
+Once installed, two unified CLI entry points are available from any working directory:
+
+- **`swivel`**: The primary CLI for running the demo, owner assistant, email invoice intake, receipt intake, or checking version:
+  ```bash
+  # Check version and resolved data paths
+  swivel version
+
+  # Launch the Owner Assistant web interface
+  swivel assistant --host 127.0.0.1 --port 8010
+
+  # Run the autonomous browser reconciliation demo
+  swivel demo --replay
+
+  # Run email invoice intake
+  swivel intake --inbox fixtures/inbox --out intake
+
+  # Run paper receipt photo intake
+  swivel receipt fixtures/receipts/ --business my_business
+  ```
+
+- **`swivel-assistant`**: Directly launches the owner-facing AI chat server:
+  ```bash
+  swivel-assistant --host 127.0.0.1 --port 8010
+  ```
+
+---
+
 ## 15-Minute Judge Quickstart
 
 From clone to fully verified live browser reconciliation and cryptographic audit trail in under 60 seconds:
