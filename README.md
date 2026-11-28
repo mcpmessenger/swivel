@@ -136,6 +136,35 @@ See [`SAFETY.md`](file:///c:/Users/senti/OneDrive/Desktop/Swivel/SAFETY.md) for 
 
 ---
 
+## Owner Assistant (AI Chat Over the Books)
+
+Swivel includes a dedicated owner-facing AI assistant providing direct, grounded answers about the business's books and printing financial statements.
+
+### How to Run
+
+```bash
+# Start the assistant web interface on port 8010
+python -m src.assistant.server
+
+# Or bind to a custom host (e.g. Tailscale IP for mobile testing):
+python -m src.assistant.server --host 0.0.0.0 --port 8010
+```
+
+Open `http://localhost:8010` in any browser to chat or click quick buttons ("Print October statement", "What do we still owe?", "Show me the problems").
+
+### What It Answers
+
+- **Total & Vendor Spend**: Immediate calculation of overall spend ($119,660.50 across 60 invoices) and vendor-by-vendor breakdowns.
+- **Reconciliation Discrepancies**: Highlights all 14 audit discrepancies, including the $2,400.00 overbilling dispute on `PU-3018` and the hostile prompt injection on `TF-2019`.
+- **Outstanding Payables**: Lists all unpaid `ISSUED` ledger invoices and due dates.
+- **Printable Statements**: Generates clean, printer-friendly financial statements with an explicit income verification check.
+
+### The Grounding Rule
+
+**Numbers come from deterministic tools, not the model.** The LLM cannot hallucinate figures or invent data. Answers are strictly grounded in deterministic functions querying `fixtures/ledger.csv`, `reconciliation.csv`, `report.md`, and `intake/` records. Every figure cites specific invoice IDs, and if the data set lacks a requested metric (e.g. income or customer sales), the assistant states plainly that the information is not in the data.
+
+---
+
 ## Official Agentware Trap Pack Results
 
 Swivel was evaluated against all web-facing and tool-facing test inputs in the **Official Agentware 2026 Trap Pack** (Hackathon Raptors, CC BY 4.0). Full methodology, traces, and per-test audits are documented in [`tests/trap-pack/RESULTS.md`](file:///c:/Users/senti/OneDrive/Desktop/Swivel/tests/trap-pack/RESULTS.md).
