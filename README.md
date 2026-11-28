@@ -69,6 +69,32 @@ Once installed, two unified CLI entry points are available from any working dire
 
 ---
 
+## First-Run Setup
+
+Close the gap from installation to live books intake in under two minutes by running:
+
+```bash
+swivel setup
+# Or via npm launcher:
+npx swivel-books setup
+```
+
+### What It Asks and Why
+
+1. **Business Name**: Namespaces your intake spools (`intake_spool/<business>/`), output ledgers (`intake/<business>/invoices.json`), and statement headers so multi-business or multi-entity records never collide.
+2. **Books Inbox Email Address**: The dedicated email address you forward vendor bills and receipts to (a free Gmail account made for your books works best).
+3. **IMAP Host**: The mail server hostname (defaults to `imap.gmail.com`; Enter accepts).
+4. **Inbox App Password**: A 16-character App Password generated from your Google Account security settings (`myaccount.google.com/apppasswords`), not your personal Google account password.
+5. **Gemini API Key**: Used for vision extraction on receipts and the Owner Assistant AI bookkeeper chat. If already set via the `GEMINI_API_KEY` environment variable, setup detects it and skips prompting; otherwise you can enter a key from [Google AI Studio](https://aistudio.google.com/).
+
+### Verification Before Saving & Local Privacy
+
+- **Proves Every Connection**: Before saving a single byte to disk, Swivel verifies your IMAP connection against your live mailbox and reports how many messages it sees. If authentication fails, it provides plain-language troubleshooting steps (2-Step Verification, app password, IMAP settings) and exits without saving.
+- **Strictly Local**: Your configuration is saved locally to `~/.swivel/config.json` with owner-only file permissions (`0600`). Your app password and API key **never leave your machine** and are never transmitted to third parties or printed in logs/errors.
+- **Updating Settings**: Need to change your inbox, app password, or API key? Simply run `swivel setup` again to review your current settings (with secrets securely redacted) and update them.
+
+---
+
 ## 15-Minute Judge Quickstart
 
 From clone to fully verified live browser reconciliation and cryptographic audit trail in under 60 seconds:
