@@ -418,8 +418,16 @@ def run_business_intake(
 
     print(f"[*] Executing live mailbox intake for business '{clean_business}'...")
 
-    # 1. Mirror from IMAP to intake_spool/<business>/
-    active_fetcher = fetcher or IMAPFetcher(spool_base=spool_base)
+    # 1. Mirror from mailbox to intake_spool/<business>/
+    if fetcher:
+        active_fetcher = fetcher
+    else:
+        cfg = load_config()
+        if cfg.get("auth_method") == "oauth":
+            from .gmail_fetch import GmailAPIFetcher
+            active_fetcher = GmailAPIFetcher(spool_base=spool_base)
+        else:
+            active_fetcher = IMAPFetcher(spool_base=spool_base)
     fetch_res = active_fetcher.fetch(clean_business)
 
     # 2. Run existing extraction -> policy gate -> quarantine -> trace pipeline over the spool
