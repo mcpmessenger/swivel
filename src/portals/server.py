@@ -5,6 +5,7 @@ import threading
 import urllib.parse
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from typing import Dict, Any, List, Optional
+from src.paths import resolve_data_path
 from .template import render_portal_page, render_dispute_form, render_login_page
 
 class PortalHandler(BaseHTTPRequestHandler):
@@ -178,7 +179,7 @@ class PortalServerManager:
         pinecrest_port: int = 8003,
         host: str = "127.0.0.1",
     ):
-        self.ledger_path = ledger_path
+        self.ledger_path = resolve_data_path(ledger_path)
         self.brightline_port = brightline_port
         self.tidewater_port = tidewater_port
         self.pinecrest_port = pinecrest_port

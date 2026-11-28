@@ -457,9 +457,10 @@ class AssistantServerHandler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(json.dumps(stmt).encode("utf-8"))
         elif parsed.path in ("/emblem.gif", "/logo.gif", "/swivel_emblem_loop.gif"):
-            logo_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "swivel_emblem_loop.gif")
+            from src.paths import resolve_data_path
+            logo_path = resolve_data_path("swivel_emblem_loop.gif")
             if not os.path.exists(logo_path):
-                logo_path = os.path.join(os.getcwd(), "src", "swivel_emblem_loop.gif")
+                logo_path = resolve_data_path("src/swivel_emblem_loop.gif")
             if os.path.exists(logo_path):
                 self.send_response(200)
                 self.send_header("Content-Type", "image/gif")

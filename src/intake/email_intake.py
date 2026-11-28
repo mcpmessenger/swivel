@@ -14,6 +14,8 @@ from src.agent.extractor import ExtractedInvoice, LineItem
 from src.agent.trap_policy import TrapPolicy
 from src.chassis.trace import AuditTrace
 
+from src.paths import resolve_data_path
+
 DEFAULT_ALLOWED_DOMAINS = [
     "brightlinepaper.com",
     "tidewaterfreight.com",
@@ -41,9 +43,9 @@ class EmailIntake:
         ledger_path: str = "fixtures/ledger.csv",
         allowed_domains: Optional[List[str]] = None,
     ):
-        self.inbox_dir = inbox_dir
+        self.inbox_dir = resolve_data_path(inbox_dir)
         self.out_dir = out_dir
-        self.ledger_path = ledger_path
+        self.ledger_path = resolve_data_path(ledger_path)
         self.allowed_domains = [d.lower() for d in (allowed_domains or DEFAULT_ALLOWED_DOMAINS)]
         
         self.trap_policy = TrapPolicy()

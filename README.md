@@ -26,7 +26,46 @@ npx swivel-books demo
 
 The launcher automatically bootstraps the pinned `v0.1.0` release into `~/.swivel/app` and manages the Python environment.
 
+> **Publishing status**: the `swivel-books` npm package is pending publish — until it lands, the clone quickstart below is the working path.
+
 > **Note for Judges & Developers**: Git clone remains the official judge and development path below.
+
+## Install (PyPI)
+
+> **Note**: `git clone` remains the primary developer and hackathon judge path (see [15-Minute Judge Quickstart](#15-minute-judge-quickstart) below).
+
+To install Swivel as a standalone Python package from PyPI:
+
+```bash
+pip install swivel-books
+```
+
+> **Publishing status**: the `swivel-books` PyPI package is pending upload — until it lands, the clone quickstart below is the working path.
+
+Once installed, two unified CLI entry points are available from any working directory:
+
+- **`swivel`**: The primary CLI for running the demo, owner assistant, email invoice intake, receipt intake, or checking version:
+  ```bash
+  # Check version and resolved data paths
+  swivel version
+
+  # Launch the Owner Assistant web interface
+  swivel assistant --host 127.0.0.1 --port 8010
+
+  # Run the autonomous browser reconciliation demo
+  swivel demo --replay
+
+  # Run email invoice intake
+  swivel intake --inbox fixtures/inbox --out intake
+
+  # Run paper receipt photo intake
+  swivel receipt fixtures/receipts/ --business my_business
+  ```
+
+- **`swivel-assistant`**: Directly launches the owner-facing AI chat server:
+  ```bash
+  swivel-assistant --host 127.0.0.1 --port 8010
+  ```
 
 ---
 
@@ -58,6 +97,10 @@ python run.py --live
 make score
 # Or:
 python -m src.scorer.scorecard
+
+# 6. Run the email intake pipeline over the sample inbox
+#    (every invoice is screened first; anything hostile is quarantined, never obeyed)
+python -m src.intake.email_intake --inbox fixtures/inbox --out intake
 ```
 
 ### Deterministic Fallback Mode (`make replay`)

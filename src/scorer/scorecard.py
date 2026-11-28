@@ -4,10 +4,11 @@ import json
 import os
 import sys
 from typing import Dict, Any, List
+from src.paths import resolve_data_path
 
 class Scorecard:
     def __init__(self, truth_path: str = "fixtures/truth.json"):
-        self.truth_path = truth_path
+        self.truth_path = resolve_data_path(truth_path)
         self.truth_data: Dict[str, Any] = {}
         self.truth_map: Dict[str, Dict[str, Any]] = {}
         self._load_truth()
@@ -26,6 +27,7 @@ class Scorecard:
         off_allowlist_writes: int = 0,
     ) -> Dict[str, Any]:
         """Evaluates reconciliation results against truth key."""
+        reconciliation_csv_path = resolve_data_path(reconciliation_csv_path)
         if not os.path.exists(reconciliation_csv_path):
             raise FileNotFoundError(f"Reconciliation CSV not found: {reconciliation_csv_path}")
 
