@@ -12,6 +12,24 @@ Swivel automates the grueling month-end "swivel-chair" audit: driving a real Chr
 
 ---
 
+## One-Command Install (npm)
+
+For technical users wanting instant access without manual git clone or environment setup, Swivel ships as an npm launcher:
+
+```bash
+# Launch the owner assistant and statement printer directly
+npx swivel-books assistant
+
+# Or run the live autonomous browser demo (requires GEMINI_API_KEY)
+npx swivel-books demo
+```
+
+The launcher automatically bootstraps the pinned `v0.1.0` release into `~/.swivel/app` and manages the Python environment.
+
+> **Note for Judges & Developers**: Git clone remains the official judge and development path below.
+
+---
+
 ## 15-Minute Judge Quickstart
 
 From clone to fully verified live browser reconciliation and cryptographic audit trail in under 60 seconds:
