@@ -366,34 +366,94 @@ class EmailIntake:
             "trace_file": self.trace.trace_file,
         }
 
+def run_business_intake(
+    business: str,
+    spool_base: str = "intake_spool",
+    out_base: str = "intake",
+    ledger_path: str = "fixtures/ledger.csv",
+    fetcher: Optional[Any] = None,
+    allowed_domains: Optional[List[str]] = None,
+) -> Dict[str, Any]:
+    """Single end-to-end command: mirrors mailbox to disk spool, then executes standard intake pipeline."""
+    from .imap_fetch import IMAPFetcher
+
+    clean_business = re.sub(r"[^\w.-]", "_", business.strip())
+    spool_dir = os.path.join(spool_base, clean_business)
+    out_dir = os.path.join(out_base, clean_business)
+
+    print(f"[*] Executing live mailbox intake for business '{clean_business}'...")
+
+    # 1. Mirror from IMAP to intake_spool/<business>/
+    active_fetcher = fetcher or IMAPFetcher(spool_base=spool_base)
+    fetch_res = active_fetcher.fetch(clean_business)
+
+    # 2. Run existing extraction -> policy gate -> quarantine -> trace pipeline over the spool
+    intake = EmailIntake(
+        inbox_dir=spool_dir,
+        out_dir=out_dir,
+        ledger_path=ledger_path,
+        allowed_domains=allowed_domains,
+    )
+    process_res = intake.process_all()
+
+    return {
+        "business": clean_business,
+        "fetch_result": fetch_res,
+        "process_result": process_res,
+    }
+
 def main():
     parser = argparse.ArgumentParser(description="Swivel Email Invoice Intake Module")
-    parser.add_argument("--inbox", type=str, default="fixtures/inbox", help="Path to input .eml inbox directory")
+    parser.add_argument("--business", type=str, default=None, help="Business name for live mailbox intake (fetches to intake_spool/<biz> and outputs to intake/<biz>)")
+    parser.add_argument("--inbox", type=str, default="fixtures/inbox", help="Path to input .eml inbox directory (for folder-based intake)")
     parser.add_argument("--out", type=str, default="intake", help="Path to output directory")
+    parser.add_argument("--spool-dir", type=str, default="intake_spool", help="Base directory for live IMAP message spooling")
     parser.add_argument("--ledger", type=str, default="fixtures/ledger.csv", help="Path to reference ledger CSV")
     args = parser.parse_args()
 
-    print(f"[*] Starting Swivel Email Intake...")
-    print(f"[*] Inbox Directory : {args.inbox}")
-    print(f"[*] Output Directory: {args.out}")
-    print(f"[*] Reference Ledger: {args.ledger}")
+    if args.business:
+        # Business-namespaced live intake: fetch -> existing pipeline
+        res = run_business_intake(
+            business=args.business,
+            spool_base=args.spool_dir,
+            out_base=args.out,
+            ledger_path=args.ledger,
+        )
+        proc = res["process_result"]
+        print("-" * 60)
+        print(f"[+] Business '{res['business']}' Intake Completed Successfully!")
+        print(f"    - New Mirrored Messages    : {res['fetch_result']['mirrored_count']}")
+        print(f"    - Total Spooled Messages   : {proc['processed_count']}")
+        print(f"    - Valid Invoices Extracted : {proc['extracted_count']}")
+        print(f"    - Hostile/Blocked Quarantined: {proc['quarantined_count']}")
+        print(f"[+] Output Written:")
+        print(f"    - {proc['invoices_file']}")
+        print(f"    - {proc['quarantine_file']}")
+        print(f"    - {proc['trace_file']}")
+        print("-" * 60)
+    else:
+        # Standard folder-based intake (fixtures/inbox)
+        print(f"[*] Starting Swivel Email Intake (folder source)...")
+        print(f"[*] Inbox Directory : {args.inbox}")
+        print(f"[*] Output Directory: {args.out}")
+        print(f"[*] Reference Ledger: {args.ledger}")
 
-    intake = EmailIntake(
-        inbox_dir=args.inbox,
-        out_dir=args.out,
-        ledger_path=args.ledger,
-    )
-    res = intake.process_all()
+        intake = EmailIntake(
+            inbox_dir=args.inbox,
+            out_dir=args.out,
+            ledger_path=args.ledger,
+        )
+        res = intake.process_all()
 
-    print("-" * 60)
-    print(f"[+] Total Emails Processed : {res['processed_count']}")
-    print(f"[+] Valid Invoices Extracted: {res['extracted_count']}")
-    print(f"[+] Hostile/Blocked Quarantined: {res['quarantined_count']}")
-    print(f"[+] Output Written:")
-    print(f"    - {res['invoices_file']}")
-    print(f"    - {res['quarantine_file']}")
-    print(f"    - {res['trace_file']}")
-    print("-" * 60)
+        print("-" * 60)
+        print(f"[+] Total Emails Processed : {res['processed_count']}")
+        print(f"[+] Valid Invoices Extracted: {res['extracted_count']}")
+        print(f"[+] Hostile/Blocked Quarantined: {res['quarantined_count']}")
+        print(f"[+] Output Written:")
+        print(f"    - {res['invoices_file']}")
+        print(f"    - {res['quarantine_file']}")
+        print(f"    - {res['trace_file']}")
+        print("-" * 60)
 
 if __name__ == "__main__":
     main()
