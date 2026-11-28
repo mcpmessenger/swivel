@@ -22,7 +22,11 @@ def get_status(
     inbox_email = cfg.get("inbox_email") or None
     auth_method = cfg.get("auth_method") or None
 
-    configured = bool(business_name and inbox_email)
+    onboarding_complete = cfg.get("onboarding_complete")
+    if onboarding_complete is not None:
+        configured = bool(onboarding_complete)
+    else:
+        configured = bool(business_name and inbox_email)
 
     # API key presence: bool only, never return the actual key
     gemini_key = os.getenv("GEMINI_API_KEY") or cfg.get("gemini_api_key")
@@ -91,14 +95,13 @@ def get_status(
     }
 
 
-def compute_greeting(status: Dict[str, Any]) -> str:
+def compute_greeting(status: Dict[str, Any], config: Optional[Dict[str, Any]] = None) -> str:
     """Computes instant server-side assistant greeting based on status (unconfigured / configured no data / with data)."""
     if not status.get("configured"):
-        return (
-            "Welcome to Swivel! I am your AI bookkeeper assistant. "
-            "Swivel tracks your vendor expenses, flags overbillings, and answers questions about your books.<br><br>"
-            "To get started, connect your books inbox by running <code>swivel setup</code> in your terminal."
-        )
+        from .onboarding import get_current_onboarding_step, get_step_prompt
+        cfg = config if config is not None else load_config()
+        step = get_current_onboarding_step(cfg)
+        return get_step_prompt(step, cfg)
 
     if not status.get("books_data_present"):
         inbox = status.get("inbox_email") or "your books inbox"

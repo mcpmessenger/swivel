@@ -380,6 +380,33 @@ PAGE_HTML = """<!DOCTYPE html>
         function closeStatementModal() {
             modal.classList.remove("open");
         }
+
+        async function triggerGoogleOAuth() {
+            const btn = document.getElementById("btn-google-oauth");
+            if (btn) {
+                btn.disabled = true;
+                btn.textContent = "⏳ Waiting for Google Sign-In in browser...";
+            }
+            try {
+                const res = await fetch("/api/onboarding/oauth", { method: "POST" });
+                const data = await res.json();
+                if (data.success) {
+                    appendMessage("✅ " + data.reply, "assistant");
+                } else {
+                    appendMessage("❌ " + data.error, "assistant");
+                    if (data.retry_allowed && btn) {
+                        btn.disabled = false;
+                        btn.textContent = "🔑 Retry Sign in with Google";
+                    }
+                }
+            } catch (err) {
+                appendMessage("❌ Error during sign-in: " + err, "assistant");
+                if (btn) {
+                    btn.disabled = false;
+                    btn.textContent = "🔑 Sign in with Google";
+                }
+            }
+        }
     </script>
 </body>
 </html>
@@ -495,7 +522,27 @@ class AssistantServerHandler(BaseHTTPRequestHandler):
             except Exception:
                 user_msg = ""
 
-            res = self.server.chat.ask(user_msg)
+            status = get_status(books=self.server.books)
+            if not status.get("configured"):
+                from .onboarding import handle_onboarding_message
+                res = handle_onboarding_message(
+                    user_msg,
+                    transport=getattr(self.server, "oauth_transport", None),
+                )
+            else:
+                res = self.server.chat.ask(user_msg)
+
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(json.dumps(res).encode("utf-8"))
+        elif parsed.path == "/api/onboarding/oauth":
+            from .onboarding import handle_onboarding_oauth
+            res = handle_onboarding_oauth(
+                transport=getattr(self.server, "oauth_transport", None),
+                open_browser=getattr(self.server, "open_browser", True),
+                signin_fn=getattr(self.server, "oauth_signin_fn", None),
+            )
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.end_headers()
@@ -505,9 +552,21 @@ class AssistantServerHandler(BaseHTTPRequestHandler):
             self.end_headers()
 
 class AssistantServer(HTTPServer):
-    def __init__(self, host: str = "127.0.0.1", port: int = 8010, books = None, chat = None):
+    def __init__(
+        self,
+        host: str = "127.0.0.1",
+        port: int = 8010,
+        books = None,
+        chat = None,
+        oauth_transport = None,
+        open_browser: bool = True,
+        oauth_signin_fn = None,
+    ):
         self.books = books or get_books()
         self.chat = chat or OwnerChat(books=self.books)
+        self.oauth_transport = oauth_transport
+        self.open_browser = open_browser
+        self.oauth_signin_fn = oauth_signin_fn
         super().__init__((host, port), AssistantServerHandler)
 
 def run_server(host: str = "127.0.0.1", port: int = 8010):

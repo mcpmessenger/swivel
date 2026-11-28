@@ -13,7 +13,20 @@ from src.assistant.status import get_status, compute_greeting
 from src.assistant.chat import OwnerChat, SYSTEM_PROMPT, GEMINI_FUNCTION_DECLARATIONS
 from src.assistant.server import AssistantServer
 from src.assistant.books import Books
-from src.config import save_config
+from src.assistant.onboarding import (
+    get_current_onboarding_step,
+    get_step_prompt,
+    handle_onboarding_message,
+    handle_onboarding_oauth,
+    reset_oauth_attempts,
+    STEP_BUSINESS_NAME,
+    STEP_INBOX_EMAIL,
+    STEP_AUTH,
+    STEP_OWNER_EMAIL,
+    STEP_VENDOR_DOMAINS,
+    STEP_COMPLETE,
+)
+from src.config import save_config, load_config
 
 
 class TestAssistantFirst(unittest.TestCase):
@@ -268,6 +281,181 @@ class TestAssistantFirst(unittest.TestCase):
                 self.assertEqual(resp.status, 200)
                 inbox_res = json.loads(resp.read().decode("utf-8"))
                 self.assertIn("swivel setup", inbox_res["reply"].lower())
+
+        finally:
+            server.shutdown()
+            server.server_close()
+
+    def test_onboarding_step_transitions(self):
+        """Proves onboarding transitions sequentially through all steps and saves each answer immediately."""
+        reset_oauth_attempts()
+
+        # Step 1: Initial state is business_name
+        self.assertEqual(get_current_onboarding_step(), STEP_BUSINESS_NAME)
+        res1 = handle_onboarding_message("Summit Outdoor Gear")
+        self.assertEqual(res1["step"], STEP_INBOX_EMAIL)
+        cfg1 = load_config()
+        self.assertEqual(cfg1["business_name"], "Summit Outdoor Gear")
+        self.assertNotIn("inbox_email", cfg1)
+
+        # Step 2: Inbox email
+        res2 = handle_onboarding_message("books@summitgear.com")
+        self.assertEqual(res2["step"], STEP_AUTH)
+        cfg2 = load_config()
+        self.assertEqual(cfg2["inbox_email"], "books@summitgear.com")
+
+        # Step 3: Auth via app password fallback
+        res3 = handle_onboarding_message("abcd-efgh-ijkl-mnop")
+        self.assertEqual(res3["step"], STEP_OWNER_EMAIL)
+        cfg3 = load_config()
+        self.assertEqual(cfg3["auth_method"], "app_password")
+        self.assertEqual(cfg3["imap_password"], "abcd-efgh-ijkl-mnop")
+
+        # Step 4: Owner email
+        res4 = handle_onboarding_message("owner@summitgear.com")
+        self.assertEqual(res4["step"], STEP_VENDOR_DOMAINS)
+        cfg4 = load_config()
+        self.assertEqual(cfg4["owner_email"], "owner@summitgear.com")
+
+        # Step 5: Vendor domains
+        res5 = handle_onboarding_message("acme-tents.com, mountain-supply.org")
+        self.assertEqual(res5["step"], STEP_COMPLETE)
+        self.assertIn("Onboarding complete", res5["reply"])
+        cfg5 = load_config()
+        self.assertTrue(cfg5["onboarding_complete"])
+        self.assertIn("summitgear.com", cfg5["allowed_domains"])
+        self.assertIn("acme-tents.com", cfg5["allowed_domains"])
+        self.assertIn("mountain-supply.org", cfg5["allowed_domains"])
+
+        # Status check
+        status = get_status(books=MagicMock(ledger={}, intake_records={}))
+        self.assertTrue(status["configured"])
+
+    def test_onboarding_resume_after_refresh(self):
+        """Proves refreshing the page mid-onboarding resumes at the exact step where user left off."""
+        os.environ["SWIVEL_OAUTH_CLIENT_ID"] = "mock-cid"
+        os.environ["SWIVEL_OAUTH_CLIENT_SECRET"] = "mock-csec"
+
+        # 1. User inputs business name
+        handle_onboarding_message("Blue Ridge Roasters")
+        cfg = load_config()
+        self.assertEqual(cfg["business_name"], "Blue Ridge Roasters")
+
+        # Refresh page: greeting should ask question 2
+        status = get_status(books=MagicMock(ledger={}, intake_records={}))
+        self.assertFalse(status["configured"])
+        greeting = compute_greeting(status)
+        self.assertIn("Blue Ridge Roasters", greeting)
+        self.assertIn("books inbox email address", greeting)
+
+        # 2. User inputs inbox email
+        handle_onboarding_message("books@blueridgeroasters.com")
+        # Refresh page: greeting should ask question 3 (auth)
+        greeting2 = compute_greeting(status)
+        self.assertIn("books@blueridgeroasters.com", greeting2)
+        self.assertIn("Sign in with Google", greeting2)
+
+    def test_onboarding_wrong_account_guard_with_fake_transport(self):
+        """Proves OAuth wrong-account guard enforces email match, allows 1 retry, and stops with plain explanation."""
+        save_config({
+            "business_name": "Peak Valley Co",
+            "inbox_email": "books@peakvalley.com",
+        })
+        os.environ["SWIVEL_OAUTH_CLIENT_ID"] = "mock-cid"
+        os.environ["SWIVEL_OAUTH_CLIENT_SECRET"] = "mock-csec"
+        reset_oauth_attempts("books@peakvalley.com")
+
+        # Fake transport returning mismatch account
+        def fake_mismatch_transport(method, url, headers, body):
+            if "gmail.googleapis.com" in url:
+                return 200, {}, json.dumps({"emailAddress": "wrong_personal@gmail.com"}).encode("utf-8")
+            return 404, {}, b"{}"
+
+        fake_signin = lambda **kwargs: {"access_token": "ya29.wrong", "refresh_token": "1//wrong"}
+
+        # Attempt 1: Mismatch detected, 1 retry allowed
+        res1 = handle_onboarding_oauth(transport=fake_mismatch_transport, open_browser=False, signin_fn=fake_signin)
+        self.assertFalse(res1["success"])
+        self.assertTrue(res1["retry_allowed"])
+        self.assertIn("wrong_personal@gmail.com", res1["error"])
+        self.assertIn("books@peakvalley.com", res1["error"])
+        self.assertIn("again", res1["error"].lower())
+
+        # Attempt 2: Mismatch again, retry limit reached, stopped
+        res2 = handle_onboarding_oauth(transport=fake_mismatch_transport, open_browser=False, signin_fn=fake_signin)
+        self.assertFalse(res2["success"])
+        self.assertFalse(res2["retry_allowed"])
+        self.assertIn("stopped", res2["error"].lower())
+
+    def test_onboarding_oauth_success_with_fake_transport(self):
+        """Proves OAuth matching account saves tokens and advances to owner email step."""
+        save_config({
+            "business_name": "Peak Valley Co",
+            "inbox_email": "books@peakvalley.com",
+        })
+        os.environ["SWIVEL_OAUTH_CLIENT_ID"] = "mock-cid"
+        os.environ["SWIVEL_OAUTH_CLIENT_SECRET"] = "mock-csec"
+        reset_oauth_attempts("books@peakvalley.com")
+
+        def fake_success_transport(method, url, headers, body):
+            if "gmail.googleapis.com" in url:
+                return 200, {}, json.dumps({"emailAddress": "books@peakvalley.com"}).encode("utf-8")
+            return 404, {}, b"{}"
+
+        fake_signin = lambda **kwargs: {"access_token": "ya29.good", "refresh_token": "1//good_refresh"}
+
+        res = handle_onboarding_oauth(transport=fake_success_transport, open_browser=False, signin_fn=fake_signin)
+        self.assertTrue(res["success"])
+        self.assertEqual(res["step"], STEP_OWNER_EMAIL)
+        cfg = load_config()
+        self.assertEqual(cfg["auth_method"], "oauth")
+        self.assertEqual(cfg["oauth_refresh_token"], "1//good_refresh")
+
+    def test_server_onboarding_http_routes(self):
+        """Proves server runs onboarding via POST /api/chat and POST /api/onboarding/oauth."""
+        os.environ["SWIVEL_OAUTH_CLIENT_ID"] = "mock-cid"
+        os.environ["SWIVEL_OAUTH_CLIENT_SECRET"] = "mock-csec"
+
+        def fake_transport(method, url, headers, body):
+            if "gmail.googleapis.com" in url:
+                return 200, {}, json.dumps({"emailAddress": "inbox@servertest.com"}).encode("utf-8")
+            return 404, {}, b"{}"
+
+        fake_signin = lambda **kwargs: {"access_token": "ya29.ok", "refresh_token": "1//token_xyz"}
+
+        mock_books = MagicMock(ledger={}, intake_records={}, reconciliation={}, dispute_notes={})
+        server = AssistantServer(
+            host="127.0.0.1",
+            port=8023,
+            books=mock_books,
+            oauth_transport=fake_transport,
+            open_browser=False,
+            oauth_signin_fn=fake_signin,
+        )
+        server_thread = threading.Thread(target=server.serve_forever, daemon=True)
+        server_thread.start()
+
+        try:
+            # Step 1: Submit business name via /api/chat
+            payload1 = json.dumps({"message": "Server Test Inc"}).encode("utf-8")
+            req1 = urllib.request.Request("http://127.0.0.1:8023/api/chat", data=payload1, headers={"Content-Type": "application/json"})
+            with urllib.request.urlopen(req1, timeout=5) as resp:
+                data1 = json.loads(resp.read().decode("utf-8"))
+                self.assertEqual(data1["step"], STEP_INBOX_EMAIL)
+
+            # Step 2: Submit inbox email via /api/chat
+            payload2 = json.dumps({"message": "inbox@servertest.com"}).encode("utf-8")
+            req2 = urllib.request.Request("http://127.0.0.1:8023/api/chat", data=payload2, headers={"Content-Type": "application/json"})
+            with urllib.request.urlopen(req2, timeout=5) as resp:
+                data2 = json.loads(resp.read().decode("utf-8"))
+                self.assertEqual(data2["step"], STEP_AUTH)
+
+            # Step 3: Trigger OAuth via /api/onboarding/oauth
+            req3 = urllib.request.Request("http://127.0.0.1:8023/api/onboarding/oauth", data=b"{}", headers={"Content-Type": "application/json"})
+            with urllib.request.urlopen(req3, timeout=5) as resp:
+                data3 = json.loads(resp.read().decode("utf-8"))
+                self.assertTrue(data3["success"])
+                self.assertEqual(data3["step"], STEP_OWNER_EMAIL)
 
         finally:
             server.shutdown()
