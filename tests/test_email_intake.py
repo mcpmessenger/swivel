@@ -223,6 +223,10 @@ class TestLiveMailboxIntake(unittest.TestCase):
     """Verifies live mailbox IMAP fetching, credential checks, idempotency, and namespacing."""
 
     def setUp(self):
+        self.orig_swivel_home = os.environ.get("SWIVEL_HOME")
+        self.temp_home = tempfile.mkdtemp(prefix="swivel_test_home_")
+        os.environ["SWIVEL_HOME"] = self.temp_home
+
         self.test_dir = tempfile.mkdtemp(prefix="swivel_imap_test_")
         self.spool_base = os.path.join(self.test_dir, "spool")
         self.out_base = os.path.join(self.test_dir, "intake")
@@ -238,6 +242,11 @@ class TestLiveMailboxIntake(unittest.TestCase):
 
     def tearDown(self):
         shutil.rmtree(self.test_dir, ignore_errors=True)
+        shutil.rmtree(self.temp_home, ignore_errors=True)
+        if self.orig_swivel_home:
+            os.environ["SWIVEL_HOME"] = self.orig_swivel_home
+        else:
+            os.environ.pop("SWIVEL_HOME", None)
 
     def test_missing_credentials_fails_with_clear_error(self):
         """Proves fetcher refuses to run if any credential environment variable is missing."""
