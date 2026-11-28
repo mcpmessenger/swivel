@@ -26,6 +26,7 @@ Usage:
   swivel <command> [options]
 
 Commands:
+  setup                             Interactive first-run wizard to connect your books inbox
   assistant [--host H] [--port P]   Launch the Swivel Owner Assistant web interface (default: http://127.0.0.1:8010)
   demo                              Run the live autonomous reconciliation browser demo
   intake [args...]                  Run the email intake pipeline
@@ -298,6 +299,11 @@ async function main() {
   const subArgs = args.slice(1);
 
   switch (command) {
+    case 'setup': {
+      runPython(MANAGED_DIR, '-m src.first_run', subArgs);
+      break;
+    }
+
     case 'assistant': {
       runPython(MANAGED_DIR, '-m src.assistant.server', subArgs);
       break;

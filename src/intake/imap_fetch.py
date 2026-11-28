@@ -19,9 +19,12 @@ class IMAPFetcher:
         spool_base: str = "intake_spool",
         imap_class: Any = None,
     ):
-        self.host = host or os.getenv("SWIVEL_IMAP_HOST")
-        self.user = user or os.getenv("SWIVEL_IMAP_USER")
-        self.password = password or os.getenv("SWIVEL_IMAP_PASSWORD")
+        from src.config import load_config
+        cfg = load_config()
+
+        self.host = host or os.getenv("SWIVEL_IMAP_HOST") or cfg.get("imap_host")
+        self.user = user or os.getenv("SWIVEL_IMAP_USER") or cfg.get("imap_user") or cfg.get("inbox_email")
+        self.password = password or os.getenv("SWIVEL_IMAP_PASSWORD") or cfg.get("imap_password")
         self.port = port
         self.spool_base = spool_base
         self.imap_class = imap_class or imaplib.IMAP4_SSL

@@ -15,6 +15,9 @@ def main():
     # Subcommand: version
     subparsers.add_parser("version", help="Print Swivel version and exit")
 
+    # Subcommand: setup
+    subparsers.add_parser("setup", help="Interactive first-run wizard to connect your books inbox")
+
     # Subcommand: assistant
     assistant_parser = subparsers.add_parser("assistant", help="Run the Swivel Owner Assistant web interface")
     assistant_parser.add_argument("--host", type=str, default="127.0.0.1", help="Host to bind (default: 127.0.0.1)")
@@ -56,6 +59,10 @@ def main():
         print(f"Data root: {data_root()}")
         print(f"Work root: {work_root()}")
         sys.exit(0)
+
+    elif args.subcommand == "setup":
+        from .first_run import main as setup_main
+        setup_main()
 
     elif args.subcommand == "assistant":
         from .assistant.server import run_server

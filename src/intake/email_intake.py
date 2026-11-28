@@ -374,7 +374,7 @@ class EmailIntake:
         }
 
 def run_business_intake(
-    business: str,
+    business: Optional[str] = None,
     spool_base: str = "intake_spool",
     out_base: str = "intake",
     ledger_path: str = "fixtures/ledger.csv",
@@ -383,8 +383,16 @@ def run_business_intake(
 ) -> Dict[str, Any]:
     """Single end-to-end command: mirrors mailbox to disk spool, then executes standard intake pipeline."""
     from .imap_fetch import IMAPFetcher
+    from src.config import load_config
 
-    clean_business = re.sub(r"[^\w.-]", "_", business.strip())
+    if not business:
+        cfg = load_config()
+        business = cfg.get("business_name")
+
+    if not business or not str(business).strip():
+        raise ValueError("Business name must be specified or configured for live mailbox intake.")
+
+    clean_business = re.sub(r"[^\w.-]", "_", str(business).strip())
     spool_dir = os.path.join(spool_base, clean_business)
     out_dir = os.path.join(out_base, clean_business)
 
@@ -418,10 +426,15 @@ def main():
     parser.add_argument("--ledger", type=str, default="fixtures/ledger.csv", help="Path to reference ledger CSV")
     args = parser.parse_args()
 
-    if args.business:
+    is_explicit_inbox = any(arg == "--inbox" or arg.startswith("--inbox=") for arg in sys.argv)
+    from src.config import load_config
+    cfg = load_config()
+    business_to_use = args.business or (cfg.get("business_name") if not is_explicit_inbox else None)
+
+    if business_to_use:
         # Business-namespaced live intake: fetch -> existing pipeline
         res = run_business_intake(
-            business=args.business,
+            business=business_to_use,
             spool_base=args.spool_dir,
             out_base=args.out,
             ledger_path=args.ledger,
