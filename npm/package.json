@@ -1,0 +1,24 @@
+{
+  "name": "swivel-books",
+  "version": "0.1.0",
+  "description": "One-command launcher for Swivel autonomous month-end reconciliation and owner assistant",
+  "bin": {
+    "swivel": "bin/swivel.js",
+    "swivel-books": "bin/swivel.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {},
+  "files": [
+    "bin",
+    "README.md",
+    "package.json"
+  ],
+  "author": "Hackathon Raptors",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/mcpmessenger/swivel.git"
+  }
+}
