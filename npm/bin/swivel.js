@@ -311,11 +311,13 @@ async function main() {
     }
 
     case 'intake': {
+      verifyGeminiKey();
       runPython(MANAGED_DIR, '-m src.intake.email_intake', subArgs);
       break;
     }
 
     case 'receipt': {
+      verifyGeminiKey();
       runPython(MANAGED_DIR, '-m src.intake.receipt_intake', subArgs);
       break;
     }
