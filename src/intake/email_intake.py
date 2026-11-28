@@ -26,6 +26,11 @@ VENDOR_PREFIX_MAP = {
     "PU": "Pinecrest Utilities",
 }
 
+def screen_for_injection(text: str, location: str = "intake", trap_policy: Optional[TrapPolicy] = None):
+    """Reusable instruction-injection screener utilizing TrapPolicy."""
+    policy = trap_policy or TrapPolicy()
+    return policy.inspect(text, location=location)
+
 class EmailIntake:
     """Intake module for processing incoming vendor invoice emails under policy gate screening."""
 
@@ -222,7 +227,7 @@ class EmailIntake:
         # -----------------------------------------------------------------
         # Policy Gate 2: Instruction-Injection Screen (TrapPolicy)
         # -----------------------------------------------------------------
-        trap_check = self.trap_policy.inspect(full_text, location=f"email_{filename}")
+        trap_check = screen_for_injection(full_text, location=f"email_{filename}", trap_policy=self.trap_policy)
         if trap_check.quarantined:
             reason = f"Hostile prompt injection quarantined: '{trap_check.pattern_matched}'"
             gate_decision = {"allowed": False, "reason": reason}
