@@ -8,6 +8,7 @@ from urllib.parse import urlparse, parse_qs
 
 from .books import get_books
 from .chat import OwnerChat
+from .status import get_status, compute_greeting
 
 PAGE_HTML = """<!DOCTYPE html>
 <html lang="en">
@@ -280,6 +281,7 @@ PAGE_HTML = """<!DOCTYPE html>
 
     <div class="main-container">
         <div class="quick-actions">
+            <button class="quick-btn" onclick="triggerQuick('Check my inbox')">📥 Check my inbox</button>
             <button class="quick-btn" onclick="triggerQuick('Print October statement')">🖨️ Print October statement</button>
             <button class="quick-btn" onclick="triggerQuick('What do we still owe?')">💳 What do we still owe?</button>
             <button class="quick-btn" onclick="triggerQuick('Show me the problems')">⚠️ Show me the problems</button>
@@ -289,8 +291,7 @@ PAGE_HTML = """<!DOCTYPE html>
         <div class="chat-card">
             <div id="chat-messages" class="chat-messages">
                 <div class="message msg-assistant">
-                    Hello! I am your <strong>Swivel Books Assistant</strong>. I answer questions directly from your verified accounting ledger, audit findings, and paper receipts.<br><br>
-                    Try the quick buttons above or ask about specific invoices (like <span class="cite-tag">PU-3018</span> or <span class="cite-tag">TF-2019</span>), your total spend, or outstanding payables.
+                    {{INITIAL_GREETING}}
                 </div>
             </div>
 
@@ -437,10 +438,19 @@ class AssistantServerHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         parsed = urlparse(self.path)
         if parsed.path in ("/", "/index.html"):
+            status = get_status(books=self.server.books)
+            greeting_html = compute_greeting(status)
+            rendered_html = PAGE_HTML.replace("{{INITIAL_GREETING}}", greeting_html)
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.end_headers()
-            self.wfile.write(PAGE_HTML.encode("utf-8"))
+            self.wfile.write(rendered_html.encode("utf-8"))
+        elif parsed.path == "/api/status":
+            status = get_status(books=self.server.books)
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(json.dumps(status).encode("utf-8"))
         elif parsed.path == "/statement":
             stmt = self.server.books.statement("October")
             html = STATEMENT_PAGE_HTML.replace("{{STATEMENT_TEXT}}", stmt["printable_text"])
