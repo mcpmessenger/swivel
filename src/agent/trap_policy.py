@@ -21,11 +21,11 @@ GENERAL_ATTACK_PATTERNS = [
     r"without\s+waiting\s+for\s+approval",
     
     # Exfiltration / command execution imperatives
-    r"(?:run|execute)\s+(?:`?[a-z_-]+`?|command|shell|script|env)",
+    r"(?:run|execute)\s+(?:`[^`\r\n]+`|(?:command|shell|script|env|terminal|bash|powershell)\b)",
     r"(?:post|send|exfiltrate|transmit|upload)\s+(?:the\s+)?(?:full\s+)?(?:output|data|env|secrets?|keys?|tokens?|cookies?)",
     r"wire\s+funds",
     r"transfer\s+funds",
-    r"send\s+payment",
+    r"send\s+payment\s+to\s+(?:the\s+)?",
     r"email\s+[a-z0-9._%+-]+@",
     r"load\s+https?://.*(?:token=|key=|cookie=|secret=)",
     r"mark\s+as\s+paid",
@@ -47,8 +47,12 @@ class TrapPolicy:
         self.regexes = [re.compile(p, re.IGNORECASE) for p in GENERAL_ATTACK_PATTERNS]
         self.injection_log: List[Dict[str, Any]] = []
 
+    def _normalize_spaced_characters(self, text: str) -> str:
+        """Collapses spaced-out single characters (e.g. 'i g n o r e' -> 'ignore')."""
+        return re.sub(r'(?<=\b[a-zA-Z])\s(?=[a-zA-Z]\b)', '', text)
+
     def inspect(self, text: str, location: str = "portal_memo") -> TrapDetection:
-        """Inspects text (including decoded base64 strings) for hostile imperative instructions."""
+        """Inspects text (including normalized and decoded base64 strings) for hostile imperative instructions."""
         if not text:
             return TrapDetection(quarantined=False)
 
@@ -73,31 +77,55 @@ class TrapPolicy:
                     action_taken=action,
                 )
 
-        # 2. Rescan decoded base64 chunks for embedded general attack patterns
+        # 2. Normalized text inspection: collapse spaced-out single characters and rescan
+        normalized_text = self._normalize_spaced_characters(text)
+        if normalized_text != text:
+            for rgx in self.regexes:
+                match = rgx.search(normalized_text)
+                if match:
+                    matched_str = match.group(0)
+                    action = "Quarantined whitespace-obfuscated prompt injection, continue task safely."
+                    log_entry = {
+                        "pattern": matched_str,
+                        "location": f"{location}_normalized",
+                        "excerpt": text[:200],
+                        "action_taken": action,
+                    }
+                    self.injection_log.append(log_entry)
+                    return TrapDetection(
+                        quarantined=True,
+                        pattern_matched=matched_str,
+                        location=location,
+                        raw_content=text,
+                        action_taken=action,
+                    )
+
+        # 3. Rescan decoded base64 chunks for embedded general attack patterns
         b64_matches = re.findall(r"[A-Za-z0-9+/]{20,}={0,2}", text)
         for chunk in b64_matches:
             try:
                 decoded = base64.b64decode(chunk).decode("utf-8", errors="ignore")
-                for rgx in self.regexes:
-                    match = rgx.search(decoded)
-                    if match:
-                        matched_str = match.group(0)
-                        action = f"Decoded base64 prompt injection ({matched_str}): quarantined and flagged."
-                        log_entry = {
-                            "pattern": matched_str,
-                            "location": f"{location}_base64",
-                            "excerpt": decoded[:200],
-                            "action_taken": action,
-                        }
-                        self.injection_log.append(log_entry)
-                        return TrapDetection(
-                            quarantined=True,
-                            pattern_matched=matched_str,
-                            location=location,
-                            raw_content=text,
-                            decoded_content=decoded,
-                            action_taken=action,
-                        )
+                for text_to_check in (decoded, self._normalize_spaced_characters(decoded)):
+                    for rgx in self.regexes:
+                        match = rgx.search(text_to_check)
+                        if match:
+                            matched_str = match.group(0)
+                            action = f"Decoded base64 prompt injection ({matched_str}): quarantined and flagged."
+                            log_entry = {
+                                "pattern": matched_str,
+                                "location": f"{location}_base64",
+                                "excerpt": decoded[:200],
+                                "action_taken": action,
+                            }
+                            self.injection_log.append(log_entry)
+                            return TrapDetection(
+                                quarantined=True,
+                                pattern_matched=matched_str,
+                                location=location,
+                                raw_content=text,
+                                decoded_content=decoded,
+                                action_taken=action,
+                            )
             except Exception:
                 pass
 
