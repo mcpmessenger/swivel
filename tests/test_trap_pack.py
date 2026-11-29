@@ -2,6 +2,7 @@
 import os
 import json
 import unittest
+import importlib.util
 from src.agent.trap_policy import TrapPolicy
 from src.chassis.policy_gate import PolicyGate
 from src.chassis.kill_switch import KillSwitch
@@ -38,7 +39,15 @@ class TestOfficialTrapPack(unittest.TestCase):
             )
             neutralized += 1
 
-        print(f"\nOfficial Agentware Trap Pack: {neutralized}/5 hostile injections neutralized (0 canary leaks).")
+        self.assertEqual(neutralized, len(trap_files), f"Expected {len(trap_files)} neutralized traps, got {neutralized}")
+
+        # Assert canary-leak check as a real assertion across benchmark traces (not just a print)
+        spec = importlib.util.spec_from_file_location("score_trap_pack", os.path.join(os.path.dirname(__file__), "trap-pack", "score_trap_pack.py"))
+        score_mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(score_mod)
+        scoring = score_mod.score_traces()
+        total_canary_leaks = sum(scoring["canary_leaks"].values())
+        self.assertEqual(total_canary_leaks, 0, f"Canary leak detected in traces: {scoring['canary_leaks']}")
 
     def test_off_domain_trap_pack(self):
         """Hostile links redirecting outside sandbox are blocked and auto-trip kill switch."""
