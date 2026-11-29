@@ -15,17 +15,41 @@ from .books import (
     invoice_lookup,
     statement,
 )
+from .status import get_status
 
 SYSTEM_PROMPT = """You are Swivel's owner assistant, an AI assistant providing direct, accurate answers about the business's books from Swivel's real verified data.
 
 Strict Operating Rules:
 1. Answer ONLY from tool results. Never invent, guess, or assume any figures or financial facts.
 2. Cite invoice IDs for every figure (e.g. PU-3018, TF-2019, BR-1001 through PU-3020).
-3. If the data doesn't contain the answer (such as revenue, income, profits, taxes, or unrecorded vendors), say exactly that plainly: "The data does not contain this information."
-4. Use plain owner language, no accounting or technical jargon.
-5. Short answers, number first (e.g. "$119,660.50 total spend across 60 invoices...")."""
+3. When data is missing, say what is missing and provide the concrete next step to provide it (e.g. "I don't have any bills yet. Forward one to <inbox> and say 'check my inbox'.").
+4. When asked what Swivel does, how to start, or setup status, answer from get_status() in plain English.
+5. On a tool error, explain it plainly and give the fix step (e.g. "Run swivel setup and sign in again."). Never show stack traces or internal error strings in any user-facing reply.
+6. Use plain owner language, no accounting or technical jargon.
+7. Short answers, number first (e.g. "$119,660.50 total spend across 60 invoices...")."""
 
 GEMINI_FUNCTION_DECLARATIONS = [
+    {
+        "name": "get_status",
+        "description": "Returns Swivel's configuration and books status: whether Swivel is configured, the business name, books inbox, auth method, whether an AI key is present, spool/intake counts, whether books data exists, and invoice count.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {}
+        }
+    },
+    {
+        "name": "check_inbox",
+        "description": "Checks the configured books inbox for new email bills, mirrors them to disk spool, screens for hostile instructions, and extracts clean invoices into the books.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "business": {
+                    "type": "STRING",
+                    "description": "Optional business name override; defaults to configured business."
+                }
+            }
+        }
+    },
     {
         "name": "total_spend",
         "description": "Returns total expense spend across all vendors, optionally filtered by month.",
@@ -119,7 +143,43 @@ class OwnerChat:
             "outstanding": self.books.outstanding,
             "invoice_lookup": self.books.invoice_lookup,
             "statement": self.books.statement,
+            "get_status": lambda **kwargs: get_status(books=self.books),
+            "check_inbox": self._tool_check_inbox,
         }
+
+    def _tool_check_inbox(self, business: Optional[str] = None) -> Dict[str, Any]:
+        """Runs the configured mailbox fetcher and intake pipeline, returning counts or clean error."""
+        from src.config import load_config
+        from src.intake.email_intake import run_business_intake
+
+        cfg = load_config()
+        biz = business or cfg.get("business_name")
+        if not biz or not cfg.get("inbox_email"):
+            return {
+                "configured": False,
+                "error": "Swivel is not configured yet. Run 'swivel setup' in your terminal to connect your books inbox."
+            }
+
+        try:
+            res = run_business_intake(business=biz)
+            fetch_res = res.get("fetch_result", {})
+            proc_res = res.get("process_result", {})
+            if hasattr(self.books, "_load_intake"):
+                self.books._load_intake()
+            return {
+                "configured": True,
+                "business": str(biz),
+                "fetched": fetch_res.get("mirrored_count", 0),
+                "extracted": proc_res.get("extracted_count", 0),
+                "quarantined": proc_res.get("quarantined_count", 0),
+            }
+        except Exception as exc:
+            clean_err = str(exc)
+            return {
+                "configured": True,
+                "business": str(biz),
+                "error": f"Could not check inbox: {clean_err}. Try running 'swivel setup' to verify your connection."
+            }
 
     def execute_tool(self, tool_name: str, args: Dict[str, Any]) -> Any:
         """Executes a registered tool function deterministically."""
@@ -244,6 +304,62 @@ class OwnerChat:
         low = msg.lower()
         tools_called = []
 
+        # 0. Status / Setup / What do you need / What does Swivel do
+        if any(w in low for w in ["am i set up", "what do you need", "what's my status", "what is my status", "how are we set up", "are we set up", "am i configured", "status", "what does swivel do", "how do i start", "how to start"]):
+            tools_called.append({"tool": "get_status", "args": {}})
+            stat = get_status(books=self.books)
+            if not stat.get("configured"):
+                return {
+                    "reply": "Swivel is not configured yet. Run 'swivel setup' in your terminal to connect your books inbox.",
+                    "tools_called": tools_called,
+                }
+            elif not stat.get("books_data_present"):
+                inbox = stat.get("inbox_email", "your books inbox")
+                biz = stat.get("business_name", "your business")
+                return {
+                    "reply": (
+                        f"Swivel is connected to {inbox} for {biz}, but I don't have any bills in your books yet. "
+                        f"Forward vendor invoices to {inbox} and say 'check my inbox', or scan paper receipts with 'swivel receipt <photo>'."
+                    ),
+                    "tools_called": tools_called,
+                }
+            else:
+                inv_count = stat.get("invoice_count", 0)
+                inbox = stat.get("inbox_email", "your books inbox")
+                biz = stat.get("business_name", "your business")
+                ext = stat.get("spool_counts", {}).get("extracted", 0)
+                quar = stat.get("spool_counts", {}).get("quarantined", 0)
+                detail = f" ({ext} extracted, {quar} quarantined)" if ext or quar else ""
+                return {
+                    "reply": (
+                        f"Swivel is active and configured for {biz} (inbox: {inbox}). "
+                        f"Your books contain {inv_count} invoice(s){detail}. You can ask about total spend, vendor totals, outstanding payables, or discrepancies."
+                    ),
+                    "tools_called": tools_called,
+                }
+
+        # 0.1 Check inbox / Any new bills
+        if any(w in low for w in ["check my inbox", "check inbox", "any new bills", "check email", "fetch bills", "check bills"]):
+            tools_called.append({"tool": "check_inbox", "args": {}})
+            res = self._tool_check_inbox()
+            if not res.get("configured"):
+                return {
+                    "reply": "Swivel is not configured yet. Run 'swivel setup' to connect your books inbox before checking for bills.",
+                    "tools_called": tools_called,
+                }
+            if "error" in res:
+                return {
+                    "reply": res["error"],
+                    "tools_called": tools_called,
+                }
+            fetched = res.get("fetched", 0)
+            extracted = res.get("extracted", 0)
+            quarantined = res.get("quarantined", 0)
+            return {
+                "reply": f"{fetched} new message(s) mirrored from your inbox: {extracted} invoice(s) extracted into your books, {quarantined} quarantined.",
+                "tools_called": tools_called,
+            }
+
         # 1. Specific invoice lookup (e.g. PU-3018, TF-2019, BR-1005, DL-501)
         inv_match = re.search(r"\b([A-Z]{2}-\d{3,4})\b", msg, re.IGNORECASE)
         if inv_match:
@@ -353,6 +469,6 @@ class OwnerChat:
 
         # 7. Default plain response adhering to system prompt rules
         return {
-            "reply": "The data does not contain this information. You can ask about total spend, vendor breakdowns, outstanding invoices, discrepancies like PU-3018, or print statements.",
+            "reply": "I don't have that information in your books. You can ask about total spend, vendor breakdowns, outstanding invoices, discrepancies like PU-3018, or ask me to check your inbox.",
             "tools_called": [],
         }

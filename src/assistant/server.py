@@ -8,6 +8,7 @@ from urllib.parse import urlparse, parse_qs
 
 from .books import get_books
 from .chat import OwnerChat
+from .status import get_status, compute_greeting
 
 PAGE_HTML = """<!DOCTYPE html>
 <html lang="en">
@@ -280,6 +281,7 @@ PAGE_HTML = """<!DOCTYPE html>
 
     <div class="main-container">
         <div class="quick-actions">
+            <button class="quick-btn" onclick="triggerQuick('Check my inbox')">📥 Check my inbox</button>
             <button class="quick-btn" onclick="triggerQuick('Print October statement')">🖨️ Print October statement</button>
             <button class="quick-btn" onclick="triggerQuick('What do we still owe?')">💳 What do we still owe?</button>
             <button class="quick-btn" onclick="triggerQuick('Show me the problems')">⚠️ Show me the problems</button>
@@ -289,8 +291,7 @@ PAGE_HTML = """<!DOCTYPE html>
         <div class="chat-card">
             <div id="chat-messages" class="chat-messages">
                 <div class="message msg-assistant">
-                    Hello! I am your <strong>Swivel Books Assistant</strong>. I answer questions directly from your verified accounting ledger, audit findings, and paper receipts.<br><br>
-                    Try the quick buttons above or ask about specific invoices (like <span class="cite-tag">PU-3018</span> or <span class="cite-tag">TF-2019</span>), your total spend, or outstanding payables.
+                    {{INITIAL_GREETING}}
                 </div>
             </div>
 
@@ -379,6 +380,33 @@ PAGE_HTML = """<!DOCTYPE html>
         function closeStatementModal() {
             modal.classList.remove("open");
         }
+
+        async function triggerGoogleOAuth() {
+            const btn = document.getElementById("btn-google-oauth");
+            if (btn) {
+                btn.disabled = true;
+                btn.textContent = "⏳ Waiting for Google Sign-In in browser...";
+            }
+            try {
+                const res = await fetch("/api/onboarding/oauth", { method: "POST" });
+                const data = await res.json();
+                if (data.success) {
+                    appendMessage("✅ " + data.reply, "assistant");
+                } else {
+                    appendMessage("❌ " + data.error, "assistant");
+                    if (data.retry_allowed && btn) {
+                        btn.disabled = false;
+                        btn.textContent = "🔑 Retry Sign in with Google";
+                    }
+                }
+            } catch (err) {
+                appendMessage("❌ Error during sign-in: " + err, "assistant");
+                if (btn) {
+                    btn.disabled = false;
+                    btn.textContent = "🔑 Sign in with Google";
+                }
+            }
+        }
     </script>
 </body>
 </html>
@@ -437,10 +465,19 @@ class AssistantServerHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         parsed = urlparse(self.path)
         if parsed.path in ("/", "/index.html"):
+            status = get_status(books=self.server.books)
+            greeting_html = compute_greeting(status)
+            rendered_html = PAGE_HTML.replace("{{INITIAL_GREETING}}", greeting_html)
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.end_headers()
-            self.wfile.write(PAGE_HTML.encode("utf-8"))
+            self.wfile.write(rendered_html.encode("utf-8"))
+        elif parsed.path == "/api/status":
+            status = get_status(books=self.server.books)
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(json.dumps(status).encode("utf-8"))
         elif parsed.path == "/statement":
             stmt = self.server.books.statement("October")
             html = STATEMENT_PAGE_HTML.replace("{{STATEMENT_TEXT}}", stmt["printable_text"])
@@ -485,7 +522,27 @@ class AssistantServerHandler(BaseHTTPRequestHandler):
             except Exception:
                 user_msg = ""
 
-            res = self.server.chat.ask(user_msg)
+            status = get_status(books=self.server.books)
+            if not status.get("configured") and not status.get("books_data_present"):
+                from .onboarding import handle_onboarding_message
+                res = handle_onboarding_message(
+                    user_msg,
+                    transport=getattr(self.server, "oauth_transport", None),
+                )
+            else:
+                res = self.server.chat.ask(user_msg)
+
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(json.dumps(res).encode("utf-8"))
+        elif parsed.path == "/api/onboarding/oauth":
+            from .onboarding import handle_onboarding_oauth
+            res = handle_onboarding_oauth(
+                transport=getattr(self.server, "oauth_transport", None),
+                open_browser=getattr(self.server, "open_browser", True),
+                signin_fn=getattr(self.server, "oauth_signin_fn", None),
+            )
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.end_headers()
@@ -495,9 +552,21 @@ class AssistantServerHandler(BaseHTTPRequestHandler):
             self.end_headers()
 
 class AssistantServer(HTTPServer):
-    def __init__(self, host: str = "127.0.0.1", port: int = 8010, books = None, chat = None):
+    def __init__(
+        self,
+        host: str = "127.0.0.1",
+        port: int = 8010,
+        books = None,
+        chat = None,
+        oauth_transport = None,
+        open_browser: bool = True,
+        oauth_signin_fn = None,
+    ):
         self.books = books or get_books()
         self.chat = chat or OwnerChat(books=self.books)
+        self.oauth_transport = oauth_transport
+        self.open_browser = open_browser
+        self.oauth_signin_fn = oauth_signin_fn
         super().__init__((host, port), AssistantServerHandler)
 
 def run_server(host: str = "127.0.0.1", port: int = 8010):

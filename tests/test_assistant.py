@@ -26,6 +26,9 @@ class TestOwnerAssistant(unittest.TestCase):
         cls.ledger_path = "fixtures/ledger.csv"
         cls.recon_path = "reconciliation.csv"
         cls.report_path = "report.md"
+        cls.orig_swivel_home = os.environ.get("SWIVEL_HOME")
+        cls.temp_swivel_home = tempfile.mkdtemp(prefix="swivel_assistant_test_home_")
+        os.environ["SWIVEL_HOME"] = cls.temp_swivel_home
 
         # Calculate ground truth directly from ledger CSV
         cls.ledger_rows = []
@@ -33,6 +36,15 @@ class TestOwnerAssistant(unittest.TestCase):
             with open(cls.ledger_path, "r", encoding="utf-8") as f:
                 cls.ledger_rows = list(csv.DictReader(f))
         cls.expected_total_spend = round(sum(float(r["amount"]) for r in cls.ledger_rows), 2)
+
+    @classmethod
+    def tearDownClass(cls):
+        if hasattr(cls, "orig_swivel_home") and cls.orig_swivel_home is not None:
+            os.environ["SWIVEL_HOME"] = cls.orig_swivel_home
+        else:
+            os.environ.pop("SWIVEL_HOME", None)
+        if hasattr(cls, "temp_swivel_home"):
+            shutil.rmtree(cls.temp_swivel_home, ignore_errors=True)
 
     def test_total_spend_equals_sum_of_ledger(self):
         """Proves total spend strictly equals the exact sum of fixtures/ledger.csv ($119,660.50)."""
