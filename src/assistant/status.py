@@ -97,7 +97,7 @@ def get_status(
 
 def compute_greeting(status: Dict[str, Any], config: Optional[Dict[str, Any]] = None) -> str:
     """Computes instant server-side assistant greeting based on status (unconfigured / configured no data / with data)."""
-    if not status.get("configured"):
+    if not status.get("configured") and not status.get("books_data_present"):
         from .onboarding import get_current_onboarding_step, get_step_prompt
         cfg = config if config is not None else load_config()
         step = get_current_onboarding_step(cfg)

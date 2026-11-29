@@ -523,7 +523,7 @@ class AssistantServerHandler(BaseHTTPRequestHandler):
                 user_msg = ""
 
             status = get_status(books=self.server.books)
-            if not status.get("configured"):
+            if not status.get("configured") and not status.get("books_data_present"):
                 from .onboarding import handle_onboarding_message
                 res = handle_onboarding_message(
                     user_msg,

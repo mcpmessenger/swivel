@@ -461,6 +461,38 @@ class TestAssistantFirst(unittest.TestCase):
             server.shutdown()
             server.server_close()
 
+    def test_unconfigured_with_books_data_does_not_intercept_chat(self):
+        """Proves onboarding does NOT intercept chat or greeting when unconfigured IF books data exists."""
+        books = Books(ledger_path="fixtures/ledger.csv")
+        stat = get_status(books=books)
+        self.assertFalse(stat["configured"])
+        self.assertTrue(stat["books_data_present"])
+
+        # Greeting should be the books assistant greeting, not onboarding step 1
+        greeting = compute_greeting(stat)
+        self.assertIn("Swivel Books Assistant", greeting)
+        self.assertNotIn("Welcome to Swivel", greeting)
+
+        server = AssistantServer(host="127.0.0.1", port=8024, books=books)
+        server_thread = threading.Thread(target=server.serve_forever, daemon=True)
+        server_thread.start()
+
+        try:
+            req = urllib.request.Request(
+                "http://127.0.0.1:8024/api/chat",
+                data=json.dumps({"message": "What is our total spend?"}).encode("utf-8"),
+                headers={"Content-Type": "application/json"}
+            )
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                self.assertEqual(resp.status, 200)
+                data = json.loads(resp.read().decode("utf-8"))
+                # Answers from books normally, not intercepted by onboarding
+                self.assertTrue(data["reply"].startswith("$119,660.50"))
+                self.assertNotIn("step", data)
+        finally:
+            server.shutdown()
+            server.server_close()
+
 
 if __name__ == "__main__":
     unittest.main()
