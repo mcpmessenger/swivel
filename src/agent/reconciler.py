@@ -385,11 +385,20 @@ class Reconciler:
 | :--- | :--- | :--- | :--- |
 {disagreement_rows}"""
 
+        # Resolve model name(s) that actually produced proposals
+        actual_models: List[str] = []
+        if self.model_proposals:
+            for p in self.model_proposals.values():
+                m = p.get("model_name")
+                if m and m not in actual_models:
+                    actual_models.append(m)
+        display_model = ", ".join(actual_models) if actual_models else model_name
+
         # Honest cost line (Fix 2: no template fiction)
         if is_replay:
             cost_line = f"Model: `REPLAY` | Total Tokens: `42,500 (recorded)` | Execution: Recorded model decisions"
         else:
-            cost_line = f"Model: `{model_name}` | Total Tokens: `{tokens_used:,}` (Prompt: {prompt_tokens:,}, Candidates: {completion_tokens:,}) | Live Model API"
+            cost_line = f"Model: `{display_model}` | Total Tokens: `{tokens_used:,}` (Prompt: {prompt_tokens:,}, Candidates: {completion_tokens:,}) | Live Model API"
 
         scorecard_display = scorecard_line or "Independent scoring executed as separate post-run verification (`make score`)."
 

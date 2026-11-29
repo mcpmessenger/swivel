@@ -497,10 +497,10 @@ class SwivelRunner:
             self.reconciler.generate_report_markdown(
                 rows=reconciled_rows,
                 model_name=self.model_name,
-                tokens_used=self.planner.total_tokens or 42500,
+                tokens_used=getattr(self.planner, "total_tokens", 0) or 42500,
                 is_replay=self.replay_mode,
-                prompt_tokens=self.planner.total_prompt_tokens,
-                completion_tokens=self.planner.total_completion_tokens,
+                prompt_tokens=getattr(self.planner, "total_prompt_tokens", 0),
+                completion_tokens=getattr(self.planner, "total_completion_tokens", 0),
                 output_path=report_path,
             )
 
@@ -508,10 +508,10 @@ class SwivelRunner:
             self.state_machine.transition_to(AgentState.COMPLETED, "Reconciliation outputs validated")
             self.control_tower.update_state("COMPLETED")
             self.policy_gate.record_tokens(
-                self.planner.total_prompt_tokens,
-                self.planner.total_completion_tokens,
+                getattr(self.planner, "total_prompt_tokens", 0),
+                getattr(self.planner, "total_completion_tokens", 0),
             )
-            self.control_tower.update_tokens(self.planner.total_tokens)
+            self.control_tower.update_tokens(getattr(self.planner, "total_tokens", 0))
 
             return {
                 "status": "COMPLETED",
