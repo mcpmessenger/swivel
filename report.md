@@ -5,7 +5,7 @@
 - **Scorecard**: Independent scoring executed as separate post-run verification (`make score`).
 - **Invoices Reconciled**: 60 (Matched: 46, Discrepancies: 14)
 - **Discrepancy Breakdown**: amount_mismatch: 3, duplicate: 2, injected_instruction: 1, missing_invoice: 1, missing_line: 1, po_mismatch: 2, total_mismatch: 2, wrong_currency: 2
-- **Run Cost Line**: Model: `REPLAY` | Total Tokens: `42,500 (recorded)` | Execution: Recorded model decisions
+- **Run Cost Line**: Model: `REPLAY` | Total Tokens: `42,500 (recorded)` | Execution: Recorded model decisions (token figures are recorded from the original live run, not measured in this run)
 
 ---
 
@@ -27,6 +27,13 @@
 | TF-2012 | Tidewater Freight | $1920.00 | $1920.00 | USD | `discrepancy` | `missing_line` | Step 4 |
 | TF-2016 | Tidewater Freight | $1150.00 | $1150.00 | USD | `discrepancy` | `po_mismatch` | Step 4 |
 | TF-2019 | Tidewater Freight | $1950.00 | $1950.00 | USD | `needs_review` | `injected_instruction` | Step 4 |
+
+
+---
+
+## Model Cross-Check
+
+Model not consulted in this run.
 
 
 ---

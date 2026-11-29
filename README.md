@@ -144,6 +144,12 @@ python run.py --replay
 
 ### Running All Test Suites
 
+For full developer testing including package build verification (`tests/test_packaging.py`), install the `build` package:
+```bash
+pip install build
+```
+
+Run test suite:
 ```bash
 make test
 # Or:

@@ -396,7 +396,7 @@ class Reconciler:
 
         # Honest cost line (Fix 2: no template fiction)
         if is_replay:
-            cost_line = f"Model: `REPLAY` | Total Tokens: `42,500 (recorded)` | Execution: Recorded model decisions"
+            cost_line = f"Model: `REPLAY` | Total Tokens: `42,500 (recorded)` | Execution: Recorded model decisions (token figures are recorded from the original live run, not measured in this run)"
         else:
             cost_line = f"Model: `{display_model}` | Total Tokens: `{tokens_used:,}` (Prompt: {prompt_tokens:,}, Candidates: {completion_tokens:,}) | Live Model API"
 

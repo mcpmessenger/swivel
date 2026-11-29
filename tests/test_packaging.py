@@ -11,6 +11,10 @@ class TestPackaging(unittest.TestCase):
     """Test wheel build, installation in a virtual environment, and execution from an external cwd."""
 
     def test_wheel_build_and_install_in_venv(self):
+        import importlib.util
+        if importlib.util.find_spec("build") is None:
+            self.skipTest("The 'build' module is unavailable (install via 'pip install build')")
+
         repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         temp_dir = tempfile.mkdtemp(prefix="swivel_test_pkg_")
         try:
