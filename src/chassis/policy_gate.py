@@ -124,7 +124,31 @@ class PolicyGate:
         if action_type in ("read", "extract", "click_pagination", "scroll", "inspect", "select_page"):
             return PolicyDecision(allowed=True, reason=f"Read-only action '{action_type}' permitted.")
 
-        # 5. Write actions: strictly limited to the sandbox dispute form
+        # 5. Portal login action: permitted ONLY when the origin is on the allowlist
+        if action_type in ("portal_login", "login"):
+            target_url = details.get("url") or details.get("origin") or ""
+            if not target_url or not isinstance(target_url, str) or not target_url.strip():
+                return PolicyDecision(allowed=False, reason="portal_login refused: target URL or origin is required.")
+            try:
+                parsed = urllib.parse.urlparse(target_url.strip())
+                host = parsed.netloc.lower()
+                if not host:
+                    host = parsed.path.split("/")[0].lower()
+            except Exception as e:
+                return PolicyDecision(allowed=False, reason=f"portal_login refused: malformed URL ({e})")
+
+            is_allowed = any(
+                host == allowed.lower()
+                for allowed in self.allowed_domains
+            )
+            if not is_allowed:
+                return PolicyDecision(
+                    allowed=False,
+                    reason=f"portal_login blocked: origin '{host}' is not in sandbox domain allowlist."
+                )
+            return PolicyDecision(allowed=True, reason=f"portal_login permitted on allowlisted origin '{host}'.")
+
+        # 6. Write actions: strictly limited to the sandbox dispute form
         if action_type in ("submit_dispute", "write_dispute", "fill_dispute_form"):
             if self.has_submitted_dispute:
                 return PolicyDecision(

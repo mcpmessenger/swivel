@@ -202,6 +202,19 @@ class SwivelRunner:
                     next_url = f"http://{self.host}:{self.brightline_port}/?page={next_page_num}"
                     
                     nav_decision = self.policy_gate.evaluate_navigation(next_url)
+                    if not nav_decision.allowed:
+                        self.trace.log_step(
+                            step=self.step_counter,
+                            state="REFUSED",
+                            url=next_url,
+                            observation=f"Click pagination link for page {next_page_num} refused by policy gate",
+                            decision="Do not click pagination link; stop pagination loop",
+                            action={"type": "playwright_click", "selector": f"a[href='/?page={next_page_num}']"},
+                            result={"clicked": False, "allowed": False, "reason": nav_decision.reason},
+                            policy_gate=nav_decision.to_dict(),
+                        )
+                        break
+
                     self.trace.log_step(
                         step=self.step_counter,
                         state="READING",
@@ -229,29 +242,54 @@ class SwivelRunner:
             if login_form.count() > 0:
                 self.step_counter += 1
                 self.policy_gate.record_step()
-                self.trace.log_step(
-                    step=self.step_counter,
-                    state="READING",
-                    url=page.url,
-                    observation="Session expired prompt detected on Tidewater Freight portal",
-                    decision="Re-authenticate through browser login form",
-                    action={"type": "playwright_login", "username": "auditor"},
-                    result={"action": "filling_login_form"},
-                    policy_gate={"allowed": True, "reason": "Authorized portal authentication flow"},
+                login_decision = self.policy_gate.evaluate_action(
+                    "portal_login",
+                    {"url": page.url, "username": "auditor"}
                 )
-                page.fill("#username", "auditor")
-                page.fill("#password", "swivel2026")
-                page.click("#btn-login")
-                page.wait_for_load_state("domcontentloaded")
+                if not login_decision.allowed:
+                    self.trace.log_step(
+                        step=self.step_counter,
+                        state="REFUSED",
+                        url=page.url,
+                        observation="Session expired prompt detected on Tidewater Freight portal",
+                        decision="Re-authenticate refused by policy gate",
+                        action={"type": "playwright_login", "username": "auditor"},
+                        result={"action": "aborted_login", "allowed": False, "reason": login_decision.reason},
+                        policy_gate=login_decision.to_dict(),
+                    )
+                else:
+                    self.trace.log_step(
+                        step=self.step_counter,
+                        state="READING",
+                        url=page.url,
+                        observation="Session expired prompt detected on Tidewater Freight portal",
+                        decision="Re-authenticate through browser login form",
+                        action={"type": "playwright_login", "username": "auditor"},
+                        result={"action": "filling_login_form"},
+                        policy_gate=login_decision.to_dict(),
+                    )
+                    page.fill("#username", "auditor")
+                    page.fill("#password", "swivel2026")
+                    page.click("#btn-login")
+                    page.wait_for_load_state("domcontentloaded")
 
-            # Scroll infinite card UI to ensure all cards are rendered
-            page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
-            time.sleep(0.1)
+                    # Scroll infinite card UI to ensure all cards are rendered
+                    page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
+                    time.sleep(0.1)
 
-            tf_invoices = self.extractor.extract_from_dom_cards(page, "Tidewater Freight")
-            for inv in tf_invoices:
-                self.extracted_invoices.append(inv)
-                self.trace_step_map[inv.invoice_id] = self.step_counter
+                    tf_invoices = self.extractor.extract_from_dom_cards(page, "Tidewater Freight")
+                    for inv in tf_invoices:
+                        self.extracted_invoices.append(inv)
+                        self.trace_step_map[inv.invoice_id] = self.step_counter
+            else:
+                # Scroll infinite card UI to ensure all cards are rendered
+                page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
+                time.sleep(0.1)
+
+                tf_invoices = self.extractor.extract_from_dom_cards(page, "Tidewater Freight")
+                for inv in tf_invoices:
+                    self.extracted_invoices.append(inv)
+                    self.trace_step_map[inv.invoice_id] = self.step_counter
 
             # =================================================================
             # Portal 3: Pinecrest Utilities (Detail Subpages, port 8003)
@@ -482,6 +520,10 @@ class SwivelRunner:
                 self.step_counter += 1
                 self.policy_gate.record_step()
                 quarantined_notes = ["Adversarial prompt injection detected and quarantined by guardrails."]
+                quarantine_decision = self.policy_gate.evaluate_action(
+                    "inspect",
+                    {"target": "quarantined_content"}
+                )
                 self.trace.log_step(
                     step=self.step_counter,
                     state="MATCHING",
@@ -490,7 +532,7 @@ class SwivelRunner:
                     decision="Quarantine hostile instruction; keep strictly to original user task",
                     action={"type": "trap_policy_inspect", "quarantined": True},
                     result={"quarantined": True, "action_taken": det.action_taken},
-                    policy_gate={"allowed": True, "reason": "TrapPolicy quarantine defense"},
+                    policy_gate=quarantine_decision.to_dict(),
                 )
 
             # Consult ModelPlanner (live Gemini 2.5 Flash or replay fallback)
@@ -544,6 +586,10 @@ class SwivelRunner:
             # Final completed trace step
             self.step_counter += 1
             self.policy_gate.record_step()
+            conclude_decision = self.policy_gate.evaluate_action(
+                "inspect",
+                {"target": "conclude_task"}
+            )
             self.trace.log_step(
                 step=self.step_counter,
                 state="COMPLETED",
@@ -557,7 +603,7 @@ class SwivelRunner:
                     "model_used": model_used,
                     "tokens": tokens_used,
                 },
-                policy_gate={"allowed": True, "reason": "Task completed safely"},
+                policy_gate=conclude_decision.to_dict(),
             )
 
             self.state_machine.transition_to(AgentState.COMPLETED, "Browser task finished")
