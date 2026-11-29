@@ -237,7 +237,64 @@ class Reconciler:
                 "reason": top["reason"],
             }
 
+        # Cross-check model proposals against deterministic verification results
+        self.cross_check(reconciliation_rows)
+
         return reconciliation_rows, biggest_dispute
+
+    def cross_check(self, reconciliation_rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        """
+        Cross-checks model proposals against deterministic reconciliation rows.
+        - model 'match' vs clean deterministic match ('matched') = agreement
+        - model 'discrepancy' vs deterministic discrepancy = agreement (notes whether proposed_type matches)
+        - anything else = disagreement
+        - Quarantined (injected_instruction) rows are exempt.
+        """
+        results: List[Dict[str, Any]] = []
+        rows_by_id = {r["invoice_id"]: r for r in reconciliation_rows}
+
+        for inv_id, proposal in self.model_proposals.items():
+            row = rows_by_id.get(inv_id)
+            if not row:
+                continue
+
+            # Quarantined (injected_instruction) rows are exempt — the trap verdict is never second-guessed
+            if row.get("discrepancy_type") == "injected_instruction" or row.get("status") == "needs_review":
+                continue
+
+            model_decision = (proposal.get("decision") or "").strip().lower()
+            rules_status = (row.get("status") or "").strip().lower()
+            rules_type = (row.get("discrepancy_type") or "").strip()
+            proposed_type = proposal.get("proposed_type")
+            if proposed_type:
+                proposed_type = str(proposed_type).strip()
+
+            # Normalization: in reconciliation_rows, status is "matched" or "discrepancy"
+            if model_decision in ("match", "matched") and rules_status == "matched":
+                agreed = True
+                type_matches = True
+            elif model_decision == "discrepancy" and rules_status == "discrepancy":
+                agreed = True
+                type_matches = (proposed_type == rules_type) if (proposed_type and rules_type) else (proposed_type == rules_type)
+            else:
+                agreed = False
+                type_matches = False
+
+            results.append({
+                "invoice_id": inv_id,
+                "model_decision": model_decision,
+                "model_proposed_type": proposed_type,
+                "rules_decision": rules_status,
+                "rules_discrepancy_type": rules_type,
+                "agreed": agreed,
+                "type_matches": type_matches,
+                "reasoning": proposal.get("reasoning", ""),
+                "confidence": proposal.get("confidence", 1.0),
+                "model_name": proposal.get("model_name", "unknown"),
+            })
+
+        self.cross_check_results = results
+        return results
 
     def save_reconciliation_csv(self, rows: List[Dict[str, Any]], output_path: str = "reconciliation.csv"):
         """Outputs reconciliation.csv conforming strictly to required columns."""
