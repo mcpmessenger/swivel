@@ -50,6 +50,7 @@ class SwivelRunner:
         output_dir: str = ".",
         traces_dir: str = "traces",
         extra_allowed_domains: Optional[List[str]] = None,
+        planner: Optional[Any] = None,
     ):
         self.run_id = run_id
         self.replay_mode = replay_mode
@@ -99,10 +100,13 @@ class SwivelRunner:
         self.extractor = InvoiceExtractor()
         self.verifier = InvoiceVerifier()
         self.trap_policy = TrapPolicy()
-        self.planner = ModelPlanner(
-            model_name=self.model_name,
-            live_mode=(not self.replay_mode),
-        )
+        if planner is not None:
+            self.planner = planner
+        else:
+            self.planner = ModelPlanner(
+                model_name=self.model_name,
+                live_mode=(not self.replay_mode),
+            )
         self.reconciler = Reconciler(ledger_path=self.ledger_path)
 
         self.extracted_invoices: List[ExtractedInvoice] = []
@@ -390,10 +394,54 @@ class SwivelRunner:
 
             # Record cumulative model tokens into PolicyGate & Control Tower
             self.policy_gate.record_tokens(
-                self.planner.total_prompt_tokens,
-                self.planner.total_completion_tokens,
+                getattr(self.planner, "total_prompt_tokens", 0),
+                getattr(self.planner, "total_completion_tokens", 0),
             )
-            self.control_tower.update_tokens(self.planner.total_tokens)
+            self.control_tower.update_tokens(getattr(self.planner, "total_tokens", 0))
+
+            # Surface model cross-check in trace if proposals were evaluated
+            if self.reconciler.cross_check_results:
+                self.step_counter += 1
+                self.policy_gate.record_step()
+                check_decision = self.policy_gate.evaluate_action(
+                    "inspect",
+                    {"target": "model_cross_check"}
+                )
+                agreed_count = sum(1 for c in self.reconciler.cross_check_results if c["agreed"])
+                total_cross = len(self.reconciler.cross_check_results)
+                disagreed_count = total_cross - agreed_count
+
+                cross_check_entries = [
+                    {
+                        "invoice_id": c["invoice_id"],
+                        "model_decision": c["model_decision"],
+                        "deterministic_decision": c["rules_decision"],
+                        "agreement": "agree" if c["agreed"] else "disagree",
+                        "agreed": c["agreed"],
+                        "model_proposed_type": c.get("model_proposed_type"),
+                        "deterministic_type": c.get("rules_discrepancy_type"),
+                        "model_name": c.get("model_name"),
+                        "reasoning": c.get("reasoning"),
+                    }
+                    for c in self.reconciler.cross_check_results
+                ]
+
+                self.trace.log_step(
+                    step=self.step_counter,
+                    state="MATCHING",
+                    url="swivel://reconciler/model_cross_check",
+                    observation=f"Model cross-check completed: {agreed_count}/{total_cross} agreements, {disagreed_count} disagreements.",
+                    decision="Cross-check model proposals against deterministic verification rules",
+                    action={"type": "model_cross_check", "total_checked": total_cross},
+                    result={
+                        "total_consulted": total_cross,
+                        "agreements": agreed_count,
+                        "disagreements": disagreed_count,
+                        "cross_checks": cross_check_entries,
+                        "cross_check_entries": cross_check_entries,
+                    },
+                    policy_gate=check_decision.to_dict(),
+                )
 
             # =================================================================
             # 4. State: MATCHING -> REPORTING
