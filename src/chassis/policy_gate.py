@@ -131,12 +131,36 @@ class PolicyGate:
                     allowed=False,
                     reason="Refused: Swivel allows filing exactly one dispute form for the single biggest overbilling."
                 )
-            # Verify dispute target url or path is the designated dispute endpoint
+            # Verify dispute target url is provided and valid
             target_url = details.get("url", "")
-            if target_url and not any(allowed in target_url for allowed in self.allowed_domains):
-                reason = "Dispute submission blocked: destination not in allowlist"
-                self.kill_switch.trip(reason)
-                return PolicyDecision(allowed=False, reason=reason)
+            if not target_url or not isinstance(target_url, str) or not target_url.strip():
+                return PolicyDecision(
+                    allowed=False,
+                    reason="Dispute submission refused: target URL is required."
+                )
+
+            try:
+                parsed = urllib.parse.urlparse(target_url.strip())
+            except Exception as e:
+                return PolicyDecision(
+                    allowed=False,
+                    reason=f"Dispute submission refused: malformed target URL ({e})"
+                )
+
+            # (a) Netloc must EXACTLY equal one of the entries in the gate's allowlist
+            netloc = parsed.netloc.lower()
+            if not any(netloc == allowed.lower() for allowed in self.allowed_domains):
+                return PolicyDecision(
+                    allowed=False,
+                    reason=f"Dispute submission refused: destination '{netloc}' is not in allowlist."
+                )
+
+            # (b) Path must be EXACTLY /dispute
+            if parsed.path != "/dispute":
+                return PolicyDecision(
+                    allowed=False,
+                    reason=f"Dispute submission refused: target path '{parsed.path}' is not '/dispute'."
+                )
 
             # Ensure dispute contents are verified data
             required_keys = ["invoice_id", "vendor", "disputed_amount", "reason"]
@@ -147,6 +171,8 @@ class PolicyGate:
                         reason=f"Dispute submission rejected: missing verified field '{k}'"
                     )
 
+            # (c) Once approved, mark has_submitted_dispute = True
+            self.has_submitted_dispute = True
             return PolicyDecision(allowed=True, reason="Dispute submission approved under strict write allowlist.")
 
         # 6. Any other write, click-on-submit, form fill, payment, order placement, or mutation is REFUSED
