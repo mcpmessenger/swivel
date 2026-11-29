@@ -54,6 +54,40 @@ def screen_for_injection(text: str, location: str = "intake", trap_policy: Optio
     policy = trap_policy or TrapPolicy()
     return policy.inspect(text, location=location)
 
+def extract_invoice_id(text: str) -> str:
+    """Extracts invoice ID from text: tries labeled capture first with guards, falling back to fixture pattern.
+
+    1. Labeled capture: after 'Invoice' + optional ID/Number/No/# and optional colon/hash,
+       capture the next token in common real-world shapes (letters and digits with dashes,
+       e.g. TEST-0001, INV-2026-0042), normalized to uppercase.
+    2. Guard: candidate must contain at least one digit, and must not be a date or an amount.
+    3. Fallback: match existing fixture pattern ([A-Z]{2}-\\d{3,4}) anywhere in text.
+    """
+    matches = re.finditer(
+        r"Invoice\s*(?:ID|Number|No\.?|#)?\s*[:#]*\s*([A-Za-z0-9]+(?:-[A-Za-z0-9]+)+)\b",
+        text,
+        re.IGNORECASE,
+    )
+    for m in matches:
+        candidate = m.group(1).strip()
+        # Guard 1: must contain at least one digit
+        if not any(c.isdigit() for c in candidate):
+            continue
+        # Guard 2: must not be a date (e.g. 2026-12-01, 10-15-2026, 2026/12/01)
+        if re.match(r"^\d{4}[-/]\d{1,2}[-/]\d{1,2}$", candidate) or re.match(r"^\d{1,2}[-/]\d{1,2}[-/]\d{2,4}$", candidate):
+            continue
+        # Guard 3: must not be an amount (e.g. $100.00, 100.00, 1,250.50)
+        if candidate.startswith("$") or re.match(r"^\d+(?:[.,]\d+)*$", candidate):
+            continue
+        return candidate.upper()
+
+    # Fallback to existing fixture pattern anywhere in the text
+    fallback_match = re.search(r"\b([A-Z]{2}-\d{3,4})\b", text, re.IGNORECASE)
+    if fallback_match:
+        return fallback_match.group(1).upper()
+
+    return "UNKNOWN"
+
 class EmailIntake:
     """Intake module for processing incoming vendor invoice emails under policy gate screening."""
 
@@ -129,9 +163,8 @@ class EmailIntake:
 
     def _extract_invoice_fields(self, text: str, sender_domain: str) -> Dict[str, Any]:
         """Deterministic regex-based field extractor from email text."""
-        # Invoice ID (e.g. BR-1001, TF-2001, PU-3001)
-        id_match = re.search(r"(?:Invoice\s*(?:ID|Number|#)?\s*[:#]?\s*|\b)([A-Z]{2}-\d{4})\b", text, re.IGNORECASE)
-        invoice_id = id_match.group(1).upper() if id_match else "UNKNOWN"
+        # Invoice ID (e.g. TEST-0001, INV-2026-0042, BR-1001, TF-2001, PU-3001)
+        invoice_id = extract_invoice_id(text)
 
         # Vendor
         vendor = ""

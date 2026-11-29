@@ -11,7 +11,7 @@ from typing import Dict, Any, List, Optional, Callable
 
 from src.chassis.trace import AuditTrace
 from src.paths import resolve_data_path
-from .email_intake import screen_for_injection
+from .email_intake import screen_for_injection, extract_invoice_id
 
 def extract_receipt_vision(
     image_path: str,
@@ -138,9 +138,8 @@ def _deterministic_fallback(image_path: str) -> Dict[str, Any]:
         raw_text = f"Paper receipt: {filename}"
 
     # Deterministic field extraction from raw visible text
-    # 1. Invoice ID
-    id_match = re.search(r"(?:Invoice\s*(?:ID|Number|#)?\s*[:#]?\s*|\b)([A-Z]{2}-\d{3,4})\b", raw_text, re.IGNORECASE)
-    invoice_id = id_match.group(1).upper() if id_match else "UNKNOWN"
+    # 1. Invoice ID (e.g. TEST-0001, INV-2026-0042, DL-501, BR-1001)
+    invoice_id = extract_invoice_id(raw_text)
 
     # 2. Vendor
     vendor = "UNKNOWN"

@@ -179,6 +179,65 @@ class TestEmailIntake(unittest.TestCase):
             else:
                 sys.modules.pop("playwright.sync_api", None)
 
+    def test_free_form_invoice_number_extraction_test_0001_and_inv_2026_0042(self):
+        """Proves extractor captures real-world shapes (TEST-0001, INV-2026-0042) normalized to uppercase."""
+        sample_1 = (
+            "From: billing@vendor.com\n"
+            "Invoice Number: TEST-0001\n"
+            "Vendor: Acme Supplies\n"
+            "Total Amount: $1,250.00\n"
+            "Due Date: 2026-11-15\n"
+        )
+        fields_1 = self.intake._extract_invoice_fields(sample_1, "vendor.com")
+        self.assertEqual(fields_1["invoice_id"], "TEST-0001")
+        self.assertEqual(fields_1["amount"], 1250.00)
+
+        sample_2 = (
+            "From: invoices@techcorp.com\n"
+            "Invoice ID: INV-2026-0042\n"
+            "Vendor: Tech Corp\n"
+            "Amount Due: $4,500.00\n"
+            "Due Date: 2026-11-20\n"
+        )
+        fields_2 = self.intake._extract_invoice_fields(sample_2, "techcorp.com")
+        self.assertEqual(fields_2["invoice_id"], "INV-2026-0042")
+        self.assertEqual(fields_2["amount"], 4500.00)
+
+        # Lowercase in raw email should normalize to uppercase
+        sample_3 = "Invoice #: test-0001\nVendor: Acme\nTotal: $100.00\n"
+        fields_3 = self.intake._extract_invoice_fields(sample_3, "acme.com")
+        self.assertEqual(fields_3["invoice_id"], "TEST-0001")
+
+    def test_invoice_extraction_date_and_amount_guards(self):
+        """Proves labeled capture guards reject dates, amounts, and numbers without digits."""
+        # 1. Date guard: date following Invoice label must NOT be captured as invoice ID
+        date_sample_1 = "Invoice Date: 2026-12-01\nVendor: Clean Linen\nTotal: $300.00"
+        fields_d1 = self.intake._extract_invoice_fields(date_sample_1, "linen.com")
+        self.assertEqual(fields_d1["invoice_id"], "UNKNOWN")
+
+        date_sample_2 = "Invoice: 2026-12-01\nVendor: Clean Linen\nTotal: $300.00"
+        fields_d2 = self.intake._extract_invoice_fields(date_sample_2, "linen.com")
+        self.assertEqual(fields_d2["invoice_id"], "UNKNOWN")
+
+        # 2. Amount guard: amount following Invoice label must NOT be captured as invoice ID
+        amt_sample_1 = "Invoice: $1,250.00\nVendor: Utility Co\nTotal Due: $1,250.00"
+        fields_a1 = self.intake._extract_invoice_fields(amt_sample_1, "utility.com")
+        self.assertEqual(fields_a1["invoice_id"], "UNKNOWN")
+
+        amt_sample_2 = "Invoice: 1250.00\nVendor: Utility Co\nTotal Due: $1,250.00"
+        fields_a2 = self.intake._extract_invoice_fields(amt_sample_2, "utility.com")
+        self.assertEqual(fields_a2["invoice_id"], "UNKNOWN")
+
+        # 3. Digit guard: candidate without at least one digit is rejected
+        nodigit_sample = "Invoice Number: NO-DIGITS\nVendor: Acme Supplies\nTotal: $100.00"
+        fields_nd = self.intake._extract_invoice_fields(nodigit_sample, "acme.com")
+        self.assertEqual(fields_nd["invoice_id"], "UNKNOWN")
+
+        # 4. Fallback: fixture pattern without 'Invoice' label still matches
+        fallback_sample = "Please find the attached statement.\nPU-3001\nVendor: Pinecrest\nTotal: $500.00"
+        fields_fb = self.intake._extract_invoice_fields(fallback_sample, "pinecrestutilities.com")
+        self.assertEqual(fields_fb["invoice_id"], "PU-3001")
+
 class FakeIMAPClient:
     """Mock IMAP4_SSL client for in-memory testing without network or credentials."""
 

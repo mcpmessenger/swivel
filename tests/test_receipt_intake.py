@@ -232,5 +232,23 @@ class TestReceiptIntake(unittest.TestCase):
         self.assertTrue(os.path.exists(os.path.join(expected_dir, "invoices.json")))
         self.assertTrue(os.path.exists(os.path.join(expected_dir, "trace.jsonl")))
 
+    def test_receipt_free_form_invoice_number_and_guards(self):
+        """Proves receipt extractor captures real-world shapes (TEST-0001, INV-2026-0042) and obeys guards."""
+        from src.intake.receipt_intake import extract_invoice_id
+
+        # 1. Real-world shapes
+        self.assertEqual(extract_invoice_id("Invoice Number : TEST-0001\nTotal: $100.00"), "TEST-0001")
+        self.assertEqual(extract_invoice_id("Invoice ID: INV-2026-0042\nTotal: $250.00"), "INV-2026-0042")
+        self.assertEqual(extract_invoice_id("INVOICE # inv-2026-0042\nTotal: $250.00"), "INV-2026-0042")
+
+        # 2. Date and amount guards
+        self.assertEqual(extract_invoice_id("Invoice Date: 2026-12-01\nTotal: $100.00"), "UNKNOWN")
+        self.assertEqual(extract_invoice_id("Invoice: 2026-12-01\nTotal: $100.00"), "UNKNOWN")
+        self.assertEqual(extract_invoice_id("Invoice: $100.00\nDate: 2026-12-01"), "UNKNOWN")
+        self.assertEqual(extract_invoice_id("Invoice: 100.00\nDate: 2026-12-01"), "UNKNOWN")
+
+        # 3. Fallback to fixture shape
+        self.assertEqual(extract_invoice_id("Linen Service\nDL-501\nTotal: $214.40"), "DL-501")
+
 if __name__ == "__main__":
     unittest.main()
