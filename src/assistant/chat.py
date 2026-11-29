@@ -360,8 +360,12 @@ class OwnerChat:
                 "tools_called": tools_called,
             }
 
-        # 1. Specific invoice lookup (e.g. PU-3018, TF-2019, BR-1005, DL-501)
-        inv_match = re.search(r"\b([A-Z]{2}-\d{3,4})\b", msg, re.IGNORECASE)
+        # 1. Specific invoice lookup (e.g. PU-3018, TF-2019, BR-1005, DL-501, TEST-0001, INV-2026-0042)
+        inv_match = re.search(
+            r"(?:^|[^\w-])(?!PO-)(?=[A-Z0-9-]*[A-Za-z])(?=[A-Z0-9-]*\d)([A-Z0-9]{2,8}(?:-[A-Z0-9]{1,8})+)(?=[^\w-]|$)",
+            msg,
+            re.IGNORECASE,
+        )
         if inv_match:
             target_id = inv_match.group(1).upper()
             tools_called.append({"tool": "invoice_lookup", "args": {"invoice_id": target_id}})

@@ -5,6 +5,8 @@ import json
 import shutil
 import tempfile
 import unittest
+import threading
+import urllib.request
 
 from src.assistant.books import (
     Books,
@@ -220,6 +222,57 @@ class TestOwnerAssistant(unittest.TestCase):
                 stmt_json = json.loads(r.read().decode("utf-8"))
                 self.assertEqual(stmt_json["total_expenses"], 119660.50)
                 self.assertIn("No income records in this data set.", stmt_json["income_note"])
+        finally:
+            server.shutdown()
+            server.server_close()
+
+    def test_clickable_invoice_ids_and_chat_lookup(self):
+        """Proves clickable invoice IDs are wired on page and /api/chat resolves them via invoice_lookup."""
+        server = AssistantServer(host="127.0.0.1", port=8031)
+        server_thread = threading.Thread(target=server.serve_forever, daemon=True)
+        server_thread.start()
+
+        try:
+            # 1. Page wiring assertions
+            with urllib.request.urlopen("http://127.0.0.1:8031/") as r:
+                self.assertEqual(r.status, 200)
+                html = r.read().decode("utf-8")
+                # Assert cite-tag attributes in greeting
+                self.assertIn('data-invoice="PU-3018"', html)
+                self.assertIn('role="button"', html)
+                # Assert styling
+                self.assertIn("cursor: pointer", html)
+                # Assert delegated click handler
+                self.assertIn("Show me invoice", html)
+                self.assertIn("data-invoice", html)
+
+            # 2. Look up a real invoice via /api/chat
+            req_real = urllib.request.Request(
+                "http://127.0.0.1:8031/api/chat",
+                data=json.dumps({"message": "Show me invoice PU-3018"}).encode("utf-8"),
+                headers={"Content-Type": "application/json"}
+            )
+            with urllib.request.urlopen(req_real) as r:
+                self.assertEqual(r.status, 200)
+                data = json.loads(r.read().decode("utf-8"))
+                self.assertIn("PU-3018", data["reply"])
+                self.assertIn("2,400.00", data["reply"])
+                self.assertIn("Pinecrest Utilities", data["reply"])
+                self.assertEqual(data["tools_called"][0]["tool"], "invoice_lookup")
+                self.assertEqual(data["tools_called"][0]["args"]["invoice_id"], "PU-3018")
+
+            # 3. Look up an unresolvable invoice ID
+            req_unknown = urllib.request.Request(
+                "http://127.0.0.1:8031/api/chat",
+                data=json.dumps({"message": "Show me invoice UNKNOWN-9999"}).encode("utf-8"),
+                headers={"Content-Type": "application/json"}
+            )
+            with urllib.request.urlopen(req_unknown) as r:
+                self.assertEqual(r.status, 200)
+                data = json.loads(r.read().decode("utf-8"))
+                self.assertIn("The data does not contain any record for invoice UNKNOWN-9999.", data["reply"])
+                self.assertEqual(data["tools_called"][0]["tool"], "invoice_lookup")
+                self.assertEqual(data["tools_called"][0]["args"]["invoice_id"], "UNKNOWN-9999")
         finally:
             server.shutdown()
             server.server_close()

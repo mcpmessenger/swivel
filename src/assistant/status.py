@@ -118,6 +118,6 @@ def compute_greeting(status: Dict[str, Any], config: Optional[Dict[str, Any]] = 
         "I answer questions directly from your verified accounting ledger, audit findings, and paper receipts.<br><br>"
         "Here are three questions you can ask:<br>"
         "• <em>\"What was our total spend in October?\"</em><br>"
-        "• <em>\"Show me the problems\"</em> (or ask about specific invoices like <span class=\"cite-tag\">PU-3018</span>)<br>"
+        "• <em>\"Show me the problems\"</em> (or ask about specific invoices like <span class=\"cite-tag\" data-invoice=\"PU-3018\" role=\"button\" tabindex=\"0\">PU-3018</span>)<br>"
         "• <em>\"What do we still owe?\"</em>"
     )

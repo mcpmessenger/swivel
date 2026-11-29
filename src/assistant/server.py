@@ -160,6 +160,16 @@ PAGE_HTML = """<!DOCTYPE html>
             color: var(--sky);
             font-family: monospace;
             font-weight: 600;
+            cursor: pointer;
+            text-decoration: underline dotted;
+            padding: 1px 4px;
+            border-radius: 4px;
+            background: rgba(56, 189, 248, 0.1);
+            transition: background 0.15s, opacity 0.15s;
+        }
+        .msg-assistant .cite-tag:hover {
+            background: rgba(56, 189, 248, 0.25);
+            text-decoration: underline;
         }
         .chat-input-bar {
             padding: 14px 16px;
@@ -322,13 +332,42 @@ PAGE_HTML = """<!DOCTYPE html>
         const modal = document.getElementById("statement-modal");
         const statementPre = document.getElementById("statement-pre");
 
+        function renderCiteTags(text) {
+            return text.replace(/(^|[^\\w-])(?!PO-)(?=[A-Z0-9-]*[A-Za-z])(?=[A-Z0-9-]*\\d)([A-Z0-9]{2,8}(?:-[A-Z0-9]{1,8})+)(?=[^\\w-]|$)/g, '$1<span class="cite-tag" data-invoice="$2" role="button" tabindex="0">$2</span>');
+        }
+
         function appendMessage(text, role) {
             const div = document.createElement("div");
             div.className = "message " + (role === "user" ? "msg-user" : "msg-assistant");
-            div.innerHTML = text.replace(/([A-Z]{2}-\\d{3,4})/g, '<span class="cite-tag">$1</span>');
+            if (role === "user") {
+                div.textContent = text;
+            } else {
+                div.innerHTML = renderCiteTags(text);
+            }
             msgContainer.appendChild(div);
             msgContainer.scrollTop = msgContainer.scrollHeight;
         }
+
+        // Delegated click handler on the chat log to look up clicked invoice IDs
+        msgContainer.addEventListener("click", function(e) {
+            const cite = e.target.closest(".cite-tag, [data-invoice]");
+            if (!cite) return;
+            const invId = cite.getAttribute("data-invoice") || cite.textContent.trim();
+            if (invId) {
+                triggerQuick("Show me invoice " + invId);
+            }
+        });
+
+        // Keyboard accessibility for cite-tag buttons
+        msgContainer.addEventListener("keydown", function(e) {
+            if (e.key === "Enter" || e.key === " ") {
+                const cite = e.target.closest(".cite-tag, [data-invoice]");
+                if (cite) {
+                    e.preventDefault();
+                    cite.click();
+                }
+            }
+        });
 
         async function handleSend(e) {
             if (e) e.preventDefault();
