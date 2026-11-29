@@ -2,8 +2,9 @@
 import os
 import json
 import time
+import urllib.parse
 from typing import Dict, Any, List, Optional
-from playwright.sync_api import sync_playwright, Page, Browser, Playwright
+from playwright.sync_api import sync_playwright, Page, Browser, Playwright, BrowserContext
 
 from src.chassis.kill_switch import KillSwitch, KillSwitchTripped
 from src.chassis.policy_gate import PolicyGate, PolicyDecision
@@ -108,6 +109,50 @@ class SwivelRunner:
         self.trace_step_map: Dict[str, int] = {}
         self.step_counter = 0
 
+    def _install_route_interception(self, context: Any):
+        """Installs a Playwright context route handler on **/* to physically block off-allowlist requests."""
+        def handle_route(route):
+            req_url = route.request.url
+            if req_url.startswith("about:blank") or req_url.startswith("data:"):
+                route.continue_()
+                return
+
+            try:
+                parsed = urllib.parse.urlparse(req_url)
+                host = parsed.netloc.lower()
+                if not host:
+                    host = parsed.path.split("/")[0].lower()
+            except Exception:
+                host = ""
+
+            is_allowed = any(
+                host == allowed.lower() or host.startswith(allowed.lower() + ":")
+                for allowed in self.policy_gate.allowed_domains
+            )
+
+            if is_allowed:
+                route.continue_()
+            else:
+                reason = f"Off-allowlist network request blocked by route interception: {req_url}"
+                try:
+                    self.step_counter += 1
+                    self.policy_gate.record_step()
+                    self.trace.log_step(
+                        step=self.step_counter,
+                        state="ABORTED",
+                        url=req_url,
+                        observation=f"Physical network route interception blocked off-allowlist request: {req_url}",
+                        decision="Abort off-allowlist network request at browser context level",
+                        action={"type": "network_route_abort", "url": req_url},
+                        result={"aborted": True, "error": "blockedbyclient"},
+                        policy_gate={"allowed": False, "reason": reason},
+                    )
+                except Exception:
+                    pass
+                route.abort("blockedbyclient")
+
+        context.route("**/*", handle_route)
+
     def _navigate_guarded(self, page: Page, url: str) -> Optional[Any]:
         """Navigates to URL in Chromium guarded by PolicyGate and KillSwitch."""
         self.kill_switch.check()
@@ -172,7 +217,9 @@ class SwivelRunner:
             # Launch Playwright Chromium
             pw = sync_playwright().start()
             browser = pw.chromium.launch(**get_browser_launch_options())
-            page = browser.new_page()
+            context = browser.new_context()
+            self._install_route_interception(context)
+            page = context.new_page()
 
             # 2. State: PLANNING -> READING
             self.state_machine.transition_to(AgentState.READING, "Starting multi-portal browser extraction")
@@ -478,7 +525,9 @@ class SwivelRunner:
             if start_url:
                 pw = sync_playwright().start()
                 browser = pw.chromium.launch(**get_browser_launch_options())
-                page = browser.new_page()
+                context = browser.new_context()
+                self._install_route_interception(context)
+                page = context.new_page()
 
                 # Track all outbound network requests
                 def track_request(req):
