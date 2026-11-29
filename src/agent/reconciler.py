@@ -354,6 +354,37 @@ class Reconciler:
         else:
             injections_md = "*No adversarial prompt injections detected.*\n"
 
+        # Model Cross-Check Section
+        if is_replay or not self.cross_check_results:
+            cross_check_md = "## Model Cross-Check\n\nModel not consulted in this run.\n"
+        else:
+            total_consulted = len(self.cross_check_results)
+            agreed_count = sum(1 for c in self.cross_check_results if c["agreed"])
+            disagreements = [c for c in self.cross_check_results if not c["agreed"]]
+
+            disagreement_rows = ""
+            for d in sorted(disagreements, key=lambda x: x["invoice_id"]):
+                model_said = d["model_decision"]
+                if d.get("model_proposed_type"):
+                    model_said += f" ({d['model_proposed_type']})"
+                rules_said = d["rules_decision"]
+                if d.get("rules_discrepancy_type"):
+                    rules_said += f" ({d['rules_discrepancy_type']})"
+                reasoning = d.get("reasoning", "")
+                disagreement_rows += f"| {d['invoice_id']} | {model_said} | {rules_said} | {reasoning} |\n"
+
+            cross_check_md = f"""## Model Cross-Check
+
+- **Invoices Consulted**: {total_consulted}
+- **Agreements**: {agreed_count}
+- **Disagreements**: {len(disagreements)}
+
+### Disagreements Queue
+
+| Invoice ID | Model Said | Rules Said | Model Reasoning |
+| :--- | :--- | :--- | :--- |
+{disagreement_rows}"""
+
         # Honest cost line (Fix 2: no template fiction)
         if is_replay:
             cost_line = f"Model: `REPLAY` | Total Tokens: `42,500 (recorded)` | Execution: Recorded model decisions"
@@ -378,6 +409,10 @@ class Reconciler:
 | Invoice ID | Vendor | Ledger Amt | Portal Amt | Cur | Status | Discrepancy Type | Audit Trace Step |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 {table_rows_md}
+
+---
+
+{cross_check_md}
 
 ---
 
