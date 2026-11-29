@@ -154,8 +154,8 @@ class PolicyGate:
             reason = f"Write refused: action '{action_type}' is forbidden. Swivel is read-only except for the single sandbox dispute form."
             return PolicyDecision(allowed=False, reason=reason)
 
-        # Default: allow generic inspection / reading
-        return PolicyDecision(allowed=True, reason=f"Action '{action_type}' permitted as benign read-only.")
+        # 7. Default-deny: any action not explicitly permitted is REFUSED
+        return PolicyDecision(allowed=False, reason=f"Action '{action_type}' is not on the permit list.")
 
     def record_step(self):
         """Increment step counter and check budget."""
