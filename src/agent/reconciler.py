@@ -14,6 +14,8 @@ class Reconciler:
         self.verifier = InvoiceVerifier()
         self.trap_policy = TrapPolicy()
         self.ledger_entries: List[Dict[str, Any]] = []
+        self.model_proposals: Dict[str, Dict[str, Any]] = {}
+        self.cross_check_results: List[Dict[str, Any]] = []
         self._load_ledger()
 
     def _load_ledger(self):
@@ -40,6 +42,8 @@ class Reconciler:
         Returns (reconciliation_rows, biggest_overbilling_dispute).
         """
         trace_step_map = trace_step_map or {}
+        self.model_proposals = {}
+        self.cross_check_results = []
         invoices_by_id: Dict[str, List[ExtractedInvoice]] = {}
         for inv in extracted_invoices:
             invoices_by_id.setdefault(inv.invoice_id, []).append(inv)
@@ -92,15 +96,32 @@ class Reconciler:
 
             # Model proposes matching/discrepancy decision if planner present
             model_proposal: Optional[ModelProposal] = None
-            if planner:
+            if planner and (not isinstance(planner, ModelPlanner) or planner.live_mode):
                 model_proposal = planner.propose_reconciliation(inv, ledger)
+                if model_proposal is not None:
+                    if hasattr(model_proposal, "decision"):
+                        self.model_proposals[inv_id] = {
+                            "decision": model_proposal.decision,
+                            "proposed_type": model_proposal.proposed_type,
+                            "reasoning": model_proposal.reasoning,
+                            "confidence": model_proposal.confidence,
+                            "model_name": model_proposal.model_name,
+                        }
+                    elif isinstance(model_proposal, dict):
+                        self.model_proposals[inv_id] = {
+                            "decision": model_proposal.get("decision", "match"),
+                            "proposed_type": model_proposal.get("proposed_type"),
+                            "reasoning": model_proposal.get("reasoning", ""),
+                            "confidence": float(model_proposal.get("confidence", 1.0)),
+                            "model_name": model_proposal.get("model_name", "unknown"),
+                        }
                 if policy_gate is not None:
                     policy_gate.record_tokens(
-                        planner.total_prompt_tokens,
-                        planner.total_completion_tokens,
+                        getattr(planner, "total_prompt_tokens", 0),
+                        getattr(planner, "total_completion_tokens", 0),
                     )
                 if control_tower is not None and hasattr(control_tower, "update_tokens"):
-                    control_tower.update_tokens(planner.total_tokens)
+                    control_tower.update_tokens(getattr(planner, "total_tokens", 0))
                 if on_consult is not None:
                     on_consult(planner)
 
